@@ -7,7 +7,8 @@ namespace Msgpit\Core;
 use Msgpit\Http\OutgoingRequest;
 
 /**
- * Sends delivery-report callbacks. This is the only outbound HTTP msgpit makes.
+ * Sends delivery-report callbacks and forwards captured webhooks to the app: the outbound HTTP
+ * msgpit makes on its own, next to the link check a person asks for.
  * Uses streams rather than ext-curl so the image needs no extra extensions.
  */
 final readonly class DlrDispatcher
@@ -39,8 +40,30 @@ final readonly class DlrDispatcher
         );
     }
 
+    /**
+     * Forwards a captured webhook. The app's answer decides the status: a 2xx is delivered,
+     * anything else, or no answer at all, failed.
+     */
+    public function relay(string $messageId, OutgoingRequest $request): void
+    {
+        [$responseStatus, $responseBody] = $this->send($request, followRedirects: false, failure: 'Forward could not be delivered.');
+        $status = $responseStatus !== null && $responseStatus >= 200 && $responseStatus < 300
+            ? DeliveryStatus::Delivered
+            : DeliveryStatus::Failed;
+
+        $this->storage->updateStatus($messageId, $status->toMessageStatus());
+        $this->storage->recordDeliveryReport(
+            messageId: $messageId,
+            status: $status,
+            url: $request->url,
+            requestBody: $request->body,
+            responseStatus: $responseStatus,
+            responseBody: $responseBody,
+        );
+    }
+
     /** @return array{0: ?int, 1: ?string} */
-    private function send(OutgoingRequest $request): array
+    private function send(OutgoingRequest $request, bool $followRedirects = true, string $failure = 'Callback could not be delivered.'): array
     {
         $headers = '';
 
@@ -55,13 +78,15 @@ final readonly class DlrDispatcher
                 'content' => $request->body,
                 'timeout' => $this->timeout,
                 'ignore_errors' => true,
+                // A forwarded webhook that redirects is an answer worth seeing, not a hop to take.
+                'follow_location' => $followRedirects ? 1 : 0,
             ],
         ]);
 
         $body = @file_get_contents($request->url, false, $context);
 
         if ($body === false) {
-            return [null, 'Callback could not be delivered.'];
+            return [null, $failure];
         }
 
         return [self::statusFromHeaders($http_response_header), $body];

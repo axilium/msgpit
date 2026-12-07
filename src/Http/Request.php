@@ -16,6 +16,8 @@ final readonly class Request
         public array $headers = [],
         public array $query = [],
         public string $body = '',
+        public string $rawQuery = '',
+        public ?string $remoteAddress = null,
     ) {}
 
     public static function fromGlobals(): self
@@ -47,6 +49,8 @@ final readonly class Request
             headers: $headers,
             query: $query,
             body: (string) file_get_contents('php://input'),
+            rawQuery: is_string($_SERVER['QUERY_STRING'] ?? null) ? $_SERVER['QUERY_STRING'] : '',
+            remoteAddress: is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : null,
         );
     }
 

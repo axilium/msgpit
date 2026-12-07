@@ -29,12 +29,33 @@ final readonly class RawRequest
         $headers = [];
 
         foreach ($request->headers as $name => $value) {
-            $headers[$name] = in_array(strtolower($name), self::SECRET_HEADERS, true)
-                ? self::mask($value)
-                : $value;
+            $headers[$name] = self::isSecret($name) ? self::mask($value) : $value;
         }
 
-        return new self($request->method, $request->path, $headers, $request->body);
+        $target = $request->rawQuery === '' ? $request->path : "{$request->path}?{$request->rawQuery}";
+
+        return new self($request->method, $target, $headers, $request->body);
+    }
+
+    public static function isSecret(string $header): bool
+    {
+        return in_array(strtolower($header), self::SECRET_HEADERS, true);
+    }
+
+    /** The reverse of toText(), for a request that has to be sent again. */
+    public static function fromText(string $text): self
+    {
+        [$head, $body] = array_pad(explode("\n\n", $text, 2), 2, '');
+        $lines = explode("\n", $head);
+        [$method, $target] = array_pad(explode(' ', (string) array_shift($lines), 3), 2, '');
+        $headers = [];
+
+        foreach ($lines as $line) {
+            [$name, $value] = array_pad(explode(':', $line, 2), 2, '');
+            $headers[strtolower(trim($name))] = ltrim($value);
+        }
+
+        return new self($method, $target, $headers, $body);
     }
 
     /** Keeps enough to recognise a key, not enough to use it. */
