@@ -78,7 +78,7 @@ test('placeholders are filled by the application', () => {
 
 test('every reference page renders without leftover markdown', () => {
     const dir = join(root, 'docs');
-    const pages = readdirSync(dir).filter((file) => file.endsWith('.md'));
+    const pages = readdirSync(dir, {recursive: true}).filter((file) => file.endsWith('.md') && !file.endsWith('README.md'));
 
     assert.ok(pages.length > 0, 'there should be reference pages to check');
 

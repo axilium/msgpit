@@ -38,39 +38,48 @@
 
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     --radius: 7px;
+
+    --backdrop: rgb(11 14 18 / 0.45);
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --topbar-bg: #171e27;
-        --topbar-soft: #a9b5c4;
-        --topbar-border: #2b3542;
-        --topbar-control: #333f4e;
-        --topbar-control-hover: #3c4959;
-        --topbar-control-border: #64717f;
+/* theme.js resolves auto, light or dark to data-theme before the first paint. */
+:root[data-theme="light"] {
+    color-scheme: light;
+}
 
-        --bg: #0c0f13;
-        --bg-panel: #161a20;
-        --bg-sunken: #1e242c;
-        --bg-hover: #262d37;
-        --border: #333b46;
-        --border-strong: #4a5461;
-        --text: #f2f6fa;
-        --text-soft: #aab5c2;
-        --text-faint: #838e9b;
-        --accent: #6ba1ff;
-        --accent-soft: #1b2f52;
-        --ok: #5fd68a;
-        --ok-soft: #10331e;
-        --danger: #ff8d8d;
-        --danger-soft: #3f1c1c;
-        --warn: #f0b849;
-        --warn-soft: #40320f;
+:root[data-theme="dark"] {
+    color-scheme: dark;
 
-        --chart-ok: #34d399;
-        --chart-warn: #fbbf24;
-        --chart-bad: #f87171;
-    }
+    --topbar-bg: #171e27;
+    --topbar-soft: #a9b5c4;
+    --topbar-border: #2b3542;
+    --topbar-control: #333f4e;
+    --topbar-control-hover: #3c4959;
+    --topbar-control-border: #64717f;
+
+    --bg: #0c0f13;
+    --bg-panel: #161a20;
+    --bg-sunken: #1e242c;
+    --bg-hover: #262d37;
+    --border: #333b46;
+    --border-strong: #4a5461;
+    --text: #f2f6fa;
+    --text-soft: #aab5c2;
+    --text-faint: #838e9b;
+    --accent: #6ba1ff;
+    --accent-soft: #1b2f52;
+    --ok: #5fd68a;
+    --ok-soft: #10331e;
+    --danger: #ff8d8d;
+    --danger-soft: #3f1c1c;
+    --warn: #f0b849;
+    --warn-soft: #40320f;
+
+    --chart-ok: #34d399;
+    --chart-warn: #fbbf24;
+    --chart-bad: #f87171;
+
+    --backdrop: rgb(0 0 0 / 0.6);
 }
 
 * {
@@ -182,6 +191,18 @@ button.icon[aria-pressed="true"] .bell {
 
 button.icon[aria-pressed="true"] .slash {
     display: none;
+}
+
+#theme-toggle .sun,
+#theme-toggle .moon,
+#theme-toggle .half {
+    display: none;
+}
+
+:root[data-theme-choice="light"] #theme-toggle .sun,
+:root[data-theme-choice="dark"] #theme-toggle .moon,
+:root[data-theme-choice="auto"] #theme-toggle .half {
+    display: inline;
 }
 
 button.icon[data-state="unavailable"] {
@@ -309,48 +330,13 @@ button.danger {
     border-color: var(--border-strong);
 }
 
-/* Reference menu */
-
-.menu {
-    position: relative;
+button.ghost:disabled {
+    opacity: .5;
+    cursor: default;
 }
 
-.menu-list {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 20;
-    min-width: 220px;
-    margin: 0;
-    padding: 4px;
-    list-style: none;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-panel);
-    box-shadow: 0 12px 28px rgb(0 0 0 / 0.22);
-}
-
-/* The menu belongs to the light workspace, not to the dark bar it hangs from. */
-.topbar .menu-list button {
-    display: block;
-    width: 100%;
-    padding: 5px 8px;
-    border: 0;
-    border-radius: var(--radius);
+button.ghost:disabled:hover {
     background: transparent;
-    color: var(--text);
-    text-align: left;
-}
-
-.topbar .menu-list button:hover {
-    background: var(--bg-hover);
-    border-color: transparent;
-}
-
-.topbar .menu-list button[aria-current="true"] {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
 }
 
 /* Workspace */
@@ -358,7 +344,7 @@ button.danger {
 .workspace {
     flex: 1;
     display: grid;
-    grid-template-columns: 172px minmax(260px, 340px) 1fr;
+    grid-template-columns: 208px minmax(260px, 340px) 1fr;
     min-height: 0;
 }
 
@@ -414,6 +400,11 @@ button.danger {
 }
 
 .nav .count {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
     font-size: 11px;
     color: var(--text-faint);
@@ -421,6 +412,12 @@ button.danger {
 
 .nav button[aria-current="true"] .count {
     color: inherit;
+}
+
+/* A collapsed channel hides the open group, so the channel says it holds it. */
+.nav button[data-holds-current] {
+    color: var(--accent);
+    font-weight: 600;
 }
 
 /* Message list */
@@ -1051,11 +1048,9 @@ pre.source-html {
 .code .tok-comment { color: var(--text-faint); font-style: italic; }
 .code .tok-doctype { color: var(--text-faint); }
 
-@media (prefers-color-scheme: dark) {
-    .code .tok-tag { color: #79c0ff; }
-    .code .tok-attr { color: #d2a8ff; }
-    .code .tok-value { color: #7ee2a8; }
-}
+:root[data-theme="dark"] .code .tok-tag { color: #79c0ff; }
+:root[data-theme="dark"] .code .tok-attr { color: #d2a8ff; }
+:root[data-theme="dark"] .code .tok-value { color: #7ee2a8; }
 
 /* Link check */
 
@@ -1315,12 +1310,10 @@ pre {
 .json .tok-number { color: #b35900; }
 .json .tok-literal { color: #0550ae; }
 
-@media (prefers-color-scheme: dark) {
-    .json .tok-key { color: #d2a8ff; }
-    .json .tok-string { color: #7ee2a8; }
-    .json .tok-number { color: #ffa657; }
-    .json .tok-literal { color: #79c0ff; }
-}
+:root[data-theme="dark"] .json .tok-key { color: #d2a8ff; }
+:root[data-theme="dark"] .json .tok-string { color: #7ee2a8; }
+:root[data-theme="dark"] .json .tok-number { color: #ffa657; }
+:root[data-theme="dark"] .json .tok-literal { color: #79c0ff; }
 
 /* Delivery reports */
 
@@ -1362,15 +1355,65 @@ pre {
     background: var(--bg-panel);
 }
 
-/* Reference docs */
+/* Reference docs: an overlay like the settings, pages on the left. */
 
-.workspace.reading .list,
-.workspace.reading .detail {
-    display: none;
+.reference-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 220px 1fr;
 }
 
-.workspace.reading {
-    grid-template-columns: 172px 1fr;
+.reference-nav {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 10px;
+    border-right: 1px solid var(--border);
+    background: var(--bg-sunken);
+}
+
+.reference-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.reference-group {
+    margin: 14px 10px 4px;
+    color: var(--text-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.reference-group:first-child {
+    margin-top: 2px;
+}
+
+.reference-list button {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+}
+
+.reference-list button:hover {
+    background: var(--bg-hover);
+}
+
+.reference-list button[aria-current="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.reference .docs {
+    min-height: 0;
 }
 
 .docs {
@@ -1576,9 +1619,588 @@ pre {
     background: var(--bg-sunken);
 }
 
+
+/* Webhooks */
+
+.request-summary {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+.method {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+}
+
+.request-path {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.detail-title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.detail-title button {
+    flex: none;
+    padding: 2px 8px;
+    font-size: 12px;
+}
+
+.request-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-sunken);
+}
+
+.request-line .method {
+    font-size: 12px;
+}
+
+.request-target {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.request-line button {
+    flex: none;
+    padding: 2px 8px;
+    font-size: 12px;
+}
+
+.tag.masked,
+.tag.status-missing { background: var(--warn-soft); color: var(--warn); }
+.tag.status-valid { background: var(--ok-soft); color: var(--ok); }
+.tag.status-invalid { background: var(--danger-soft); color: var(--danger); }
+
+.forward-target {
+    margin: 0 0 10px;
+}
+
+.forward-target code,
+.form-hint code,
+.notice code,
+.hook-card-head code,
+.settings-table code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    word-break: break-all;
+}
+
+.header-value a {
+    color: var(--accent);
+}
+
+.signature-verdict {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 14px;
+    color: var(--text-soft);
+}
+
+/* The sidebar as folders: a channel, then who sent it. */
+.nav-folder,
+.nav-group {
+    display: flex;
+    align-items: center;
+}
+
+.nav-folder > [data-filter-channel],
+.nav-group > [data-filter-channel] {
+    flex: 1;
+    min-width: 0;
+}
+
+.nav .nav-caret {
+    flex: none;
+    width: 20px;
+    padding: 4px 2px;
+    color: var(--text-faint);
+}
+
+.nav .nav-caret:disabled {
+    visibility: hidden;
+}
+
+.nav-caret svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform .12s ease;
+}
+
+.nav-caret[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+}
+
+.nav-groups {
+    margin: 1px 0 4px 20px;
+}
+
+.nav-name {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-provider {
+    flex: none;
+    padding: 0 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--text-faint);
+}
+
+.nav-app-icon {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: cover;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--on-accent);
+}
+
+.nav .nav-settings {
+    flex: none;
+    display: inline-flex;
+    width: auto;
+    padding: 5px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-faint);
+}
+
+.nav .nav-settings:hover {
+    color: var(--text);
+}
+
+.masked-note {
+    margin: -4px 0 16px;
+}
+
+.nav-settings svg,
+#settings-toggle svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+#settings-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.topbar #settings-toggle[aria-pressed="true"] {
+    background: var(--topbar-control-hover);
+    border-color: var(--topbar-control-border);
+}
+
+/* Loud on purpose: a forgotten one-shot failure looks exactly like a bug in the app. */
+.topbar button.armed {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-color: var(--chart-bad);
+    border-radius: 999px;
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.topbar button.armed:hover {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+}
+
+.topbar button.armed[hidden] {
+    display: none;
+}
+
+/* Forms */
+
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.form-grid[disabled] {
+    opacity: 0.5;
+}
+
+.hook-settings label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-soft);
+}
+
+.hook-settings label.wide {
+    grid-column: 1 / -1;
+}
+
+.hook-settings label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 10px;
+    color: var(--text);
+}
+
+.hook-settings input:not([type="checkbox"]),
+.hook-settings select,
+.hook-settings textarea {
+    width: 100%;
+    color: var(--text);
+}
+
+.hook-settings textarea {
+    font: 12px/1.5 var(--mono);
+    padding: 6px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    resize: vertical;
+}
+
+.form-hint {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-faint);
+    max-width: 72ch;
+}
+
+.form-error {
+    margin: 14px 0 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: 12px;
+}
+
+.form-error[hidden] {
+    display: none;
+}
+
+.form-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+}
+
+.form-saved {
+    font-size: 12px;
+    color: var(--ok);
+}
+
+/* Settings page */
+
+/* An overlay, so the inbox behind it keeps its place. Without padding of its own, a click that
+   lands on the dialog element itself can only be on the backdrop. */
+.settings {
+    width: min(1120px, calc(100vw - 64px));
+    height: calc(100vh - 64px);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-panel);
+    color: var(--text);
+    box-shadow: 0 24px 64px rgb(0 0 0 / 0.3);
+}
+
+.settings[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.settings::backdrop {
+    background: var(--backdrop);
+}
+
+.settings-head {
+    flex: none;
+    padding: 20px 28px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.settings-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+
+.settings-head h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: -0.01em;
+}
+
+.settings-close {
+    padding: 3px 9px;
+    border-color: transparent;
+}
+
+.settings-head .tabs {
+    padding: 0;
+    border-bottom: 0;
+}
+
+.settings-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 20px 28px 40px;
+}
+
+.settings-body h3,
+.hook-settings h3 {
+    margin: 22px 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-faint);
+}
+
+.settings-body > h3:first-child,
+.hook-settings h3:first-child {
+    margin-top: 0;
+}
+
+.settings-intro {
+    margin: 0 0 14px;
+    max-width: 72ch;
+    color: var(--text-soft);
+}
+
+.settings-hooks {
+    display: grid;
+    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.new-hook {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.new-hook input {
+    flex: 1;
+    min-width: 0;
+}
+
+.new-hook .form-error {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.hook-list-items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.hook-list-items button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    text-align: left;
+}
+
+.hook-list-items button:hover {
+    background: var(--bg-hover);
+}
+
+.hook-list-items button[aria-current="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.hook-list-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.hook-list-items .count {
+    font-size: 11px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.hook-list-summary {
+    grid-column: 1 / -1;
+    font-size: 11.5px;
+    color: var(--text-faint);
+}
+
+.hook-list-empty {
+    margin: 0;
+    font-size: 12px;
+}
+
+.hook-card {
+    padding: 18px 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+}
+
+.hook-card-head {
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+}
+
+.hook-card-head h2 {
+    margin: 0 0 2px;
+    font-size: 16px;
+}
+
+.hook-card-empty p {
+    margin: 0;
+}
+
+.env-forwards {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.env-forwards li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.hook-list h3 {
+    margin-top: 22px;
+}
+
+.failure-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.failure-provider {
+    font-weight: 600;
+}
+
+.settings-table {
+    border-collapse: collapse;
+    width: 100%;
+    max-width: 960px;
+    font-size: 12.5px;
+}
+
+.settings-table th,
+.settings-table td {
+    text-align: left;
+    padding: 6px 14px 6px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.settings-table th {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    font-weight: 600;
+}
+
 @media (max-width: 940px) {
     .workspace {
         grid-template-columns: minmax(240px, 300px) 1fr;
+    }
+
+    .reference-body {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+    }
+
+    .reference-nav {
+        max-height: 30vh;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .settings-hooks {
+        grid-template-columns: 1fr;
+    }
+
+    .settings {
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        border-radius: 0;
     }
 
     .sidebar {
@@ -1799,14 +2421,387 @@ pre {
     margin-left: auto;
 }
 
+/* Push */
+
+.list-head .to.muted {
+    color: var(--text-faint);
+    font-weight: 400;
+    font-style: italic;
+}
+
+.push-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px 32px;
+}
+
+.push-facts {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.push-facts > h3:first-child {
+    margin-top: 0;
+}
+
+.push-token {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+button.small {
+    padding: 1px 8px;
+    font-size: 11px;
+}
+
+.meter-part.warn .meter-fill {
+    background: var(--chart-warn);
+}
+
+.meter-part.over .meter-fill {
+    background: var(--chart-bad);
+}
+
+.meter-caption.warn {
+    color: var(--warn);
+}
+
+.meter-caption.over {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+/*
+ * The phone is a picture of the recipient's screen, so its colours are literal and stay the same
+ * in the dark theme. Only the notes under it belong to msgpit and follow the theme.
+ */
+.phone {
+    flex: none;
+    width: 290px;
+    max-width: 100%;
+    margin: 4px 0 0;
+}
+
+.phone-device {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 560px;
+    overflow: hidden;
+    color: #fff;
+    border: 9px solid #18181b;
+    border-radius: 44px;
+    background: linear-gradient(165deg, #2b3a55 0%, #4a5f7e 46%, #8a9bb0 100%);
+    box-shadow: 0 0 0 1px #3f3f46, 0 18px 40px rgb(0 0 0 / 0.28);
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+/* A quiet wallpaper: two soft glows over the gradient, so the glass card has something to sit on. */
+.phone-wallpaper {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 20% 78%, rgb(148 186 214 / 0.55) 0, transparent 46%),
+        radial-gradient(circle at 85% 18%, rgb(222 196 170 / 0.35) 0, transparent 42%);
+    pointer-events: none;
+}
+
+.phone-island {
+    position: relative;
+    align-self: center;
+    flex: none;
+    width: 86px;
+    height: 24px;
+    margin-top: 9px;
+    border-radius: 14px;
+    background: #000;
+}
+
+.phone-screen {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.phone-clock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 26px 15px 26px;
+    text-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+}
+
+.phone-clock span {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.phone-clock strong {
+    font-size: 64px;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.phone-notification {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 8px;
+    padding: 11px 12px;
+    color: #111;
+    border-radius: 20px;
+    background: rgb(245 245 247 / 0.84);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+
+.phone-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.phone-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 9px;
+}
+
+.phone-badge {
+    position: absolute;
+    top: -6px;
+    right: -7px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #ff3b30;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+}
+
+.phone-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.phone-app {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #5b5b63;
+}
+
+.phone-app span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-app time {
+    flex: none;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.phone-title,
+.phone-subtitle {
+    margin: 0;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-title {
+    font-weight: 600;
+}
+
+/* iOS shows four lines on the lock screen and cuts the rest. */
+.phone-body {
+    display: -webkit-box;
+    margin: 0;
+    font-size: 14px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+}
+
+.phone-image {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    margin-top: 16px;
+    object-fit: cover;
+    border-radius: 7px;
+    background: #d4d4d8;
+}
+
+.phone-home {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    width: 110px;
+    height: 5px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.85);
+    transform: translateX(-50%);
+}
+
+.phone-note {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    color: var(--text-soft);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+/* Push settings */
+
+.push-app-items button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 10px;
+}
+
+.push-app-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.push-app-items .hook-list-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* An icon in msgpit's own surfaces: the same shape as on the phone, at list size. */
+.app-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    overflow: hidden;
+    border-radius: 7px;
+    color: #fff;
+    font-weight: 600;
+}
+
+.app-icon.large {
+    width: 56px;
+    height: 56px;
+    border-radius: 13px;
+    font-size: 24px;
+}
+
+.app-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.push-app-settings label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-soft);
+}
+
+.push-app-settings label.wide {
+    grid-column: 1 / -1;
+}
+
+.push-app-settings input[type="text"] {
+    width: 100%;
+    color: var(--text);
+}
+
+.push-app-settings h3 {
+    margin: 22px 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-faint);
+}
+
+.icon-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.icon-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* A label dressed as a button, so the file input keeps its keyboard and screen reader behaviour. */
+.push-app-settings label.file-button {
+    position: relative;
+    flex-direction: row;
+    padding: 5px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.push-app-settings label.file-button:hover,
+.push-app-settings label.file-button:focus-within {
+    background: var(--bg-hover);
+}
+
+.file-button input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
 /*
  * The interface is furniture and the message is the content, so only the content can be selected.
  * Dragging across a list of messages used to leave half of them highlighted, which looks broken
  * and never helps: nobody wants to copy a menu.
  *
  * Everything that is a dump or the message itself gets selection back: the raw message, the html
- * source, the meta json, header values, the evidence under a finding, the plain text body and the
- * reference pages. The preview iframe is a document of its own and was never covered by this.
+ * source, the meta json, header values, the evidence under a finding, the plain text body, the
+ * signature values of a webhook, the token and facts of a push and the reference pages. The preview iframe is a document of its own and was never covered by this.
  */
 body {
     user-select: none;
@@ -1820,6 +2815,7 @@ textarea,
 .body-text,
 .header-value,
 .raw-message,
+.selectable,
 .docs {
     user-select: text;
     -webkit-user-select: text;
