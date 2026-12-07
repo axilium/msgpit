@@ -1,0 +1,7 @@
+[
+    {
+        "provider": "messagebird", "channel": "sms", "from": "Acme", "to": "31612345678",
+        "body": "Your code is 123456", "segments": 1, "encoding": "GSM-7",
+        "meta": {"reference": "booking-4821", "reportUrl": "http://web/sms-status.php", "datacoding": "plain", "type": "sms", "mclass": 1}
+    }
+]

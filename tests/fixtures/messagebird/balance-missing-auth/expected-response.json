@@ -1,0 +1,4 @@
+{
+    "status": 401,
+    "body": {"errors": [{"code": 2, "description": "Request not allowed (incorrect access_key)", "parameter": "access_key"}]}
+}

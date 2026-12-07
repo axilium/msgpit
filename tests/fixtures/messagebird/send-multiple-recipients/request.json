@@ -1,0 +1,6 @@
+{
+    "method": "POST",
+    "path": "/messagebird/messages",
+    "headers": {"authorization": "AccessKey msgpit-fixture-access-key"},
+    "body": "recipients=31611111111,31622222222,447711000032&originator=Acme&body=Hello"
+}

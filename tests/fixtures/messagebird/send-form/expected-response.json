@@ -1,0 +1,11 @@
+{
+    "status": 201,
+    "body": {
+        "id": "@match:/^[0-9a-f]{32}$/",
+        "originator": "Acme",
+        "body": "Uw afspraak is morgen om 10:00",
+        "reference": null,
+        "datacoding": "plain",
+        "recipients": {"totalCount": 1, "items": [{"recipient": 31612345678, "status": "sent"}]}
+    }
+}

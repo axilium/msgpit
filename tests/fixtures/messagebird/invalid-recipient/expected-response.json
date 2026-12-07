@@ -1,0 +1,4 @@
+{
+    "status": 422,
+    "body": {"errors": [{"code": 10, "description": "no (correct) recipients found", "parameter": "recipient"}]}
+}

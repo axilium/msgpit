@@ -1,0 +1,5 @@
+[
+    {"provider": "messagebird", "channel": "sms", "to": "31611111111", "body": "Hello", "providerRef": "@match:/^[0-9a-f]{32}$/"},
+    {"provider": "messagebird", "channel": "sms", "to": "31622222222", "body": "Hello"},
+    {"provider": "messagebird", "channel": "sms", "to": "447711000032", "body": "Hello"}
+]

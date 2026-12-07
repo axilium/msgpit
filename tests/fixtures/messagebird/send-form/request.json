@@ -1,0 +1,6 @@
+{
+    "method": "POST",
+    "path": "/messagebird/messages",
+    "headers": {"authorization": "AccessKey msgpit-fixture-access-key", "content-type": "application/x-www-form-urlencoded"},
+    "body": "recipients%5B0%5D=%2B31612345678&originator=Acme&body=Uw+afspraak+is+morgen+om+10%3A00"
+}

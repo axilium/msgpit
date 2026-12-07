@@ -1,0 +1,4 @@
+{
+    "status": 201,
+    "body": {"datacoding": "unicode", "recipients": {"totalCount": 1, "items": [{"recipient": 31612345678, "messagePartCount": 1}]}}
+}

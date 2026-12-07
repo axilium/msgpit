@@ -1,0 +1,6 @@
+{
+    "method": "POST",
+    "path": "/messagebird/messages",
+    "headers": {"content-type": "application/json"},
+    "body": {"originator": "Acme", "recipients": [31612345678], "body": "Hello"}
+}

@@ -1,0 +1,3 @@
+[
+    {"provider": "messagebird", "channel": "sms", "from": "Acme", "to": "+31612345678", "body": "Uw afspraak is morgen om 10:00", "segments": 1}
+]
