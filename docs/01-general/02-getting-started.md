@@ -109,6 +109,11 @@ Note that it is flagged UCS-2: the emoji costs you 90 characters of capacity.
 | `MSGPIT_SMTP` | `1` | Set to `0` to run without the SMTP listener |
 | `MSGPIT_SMTP_PORT` | `1025` | Port the SMTP listener binds to |
 | `MSGPIT_SPAMASSASSIN` | - | `host:port` of a spamd, to score captured mail |
+| `MSGPIT_HOOK_<NAME>_FORWARD` | - | Forward url for a webhook, e.g. `http://web/webhooks/mollie` |
+
+The **Settings** page (the gear in the top bar) shows what these are set to in the running
+container, each on the tab of the channel it belongs to. That is the quickest way to find a
+variable that never arrived.
 
 Mount `/data` on a volume if you want captured messages to survive a container restart. Losing
 them is a supported outcome, not a failure.

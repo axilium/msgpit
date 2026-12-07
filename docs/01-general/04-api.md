@@ -18,6 +18,7 @@ Newest first. Optional filters, all combinable:
 | `provider` | Provider id, e.g. `spryng` |
 | `channel` | `sms`, `push`, ... |
 | `to` | Substring match on the recipient |
+| `q` | Text anywhere: recipient, sender, body, headers and the raw request |
 | `since` | ISO 8601 timestamp; only messages after it |
 
 ```json
@@ -58,7 +59,8 @@ lives on the server, so it is the same in every tab, and it survives a status ch
 ### `GET /api/messages/{id}`
 
 The same object plus `rawRequest` (the request as received, rendered as HTTP, secrets masked) and
-`deliveryReports`.
+`deliveryReports`. For a webhook, `deliveryReports` are the forwards to your application, and a
+`webhook` object adds the parsed headers, the body, the signature result and a curl command.
 
 ### `POST /api/messages/{id}/read`
 
@@ -67,11 +69,17 @@ message; calling it twice is harmless and notifies nothing the second time.
 
 ### `POST /api/messages/read`
 
-Marks everything read.
+Marks everything read, and answers `{"marked": 3, "unread": 0}`.
+
+With a body of `{"ids": [...]}` only those messages are marked. This is what **Mark read** does in
+the UI while a folder or a search is active.
 
 ### `DELETE /api/messages`
 
 Clears everything. Answers `204`. Worth calling between test cases.
+
+With a body of `{"ids": [...]}` only those messages go, and the answer is `{"deleted": 2}`. This
+is what **Delete** does in the UI while a folder or a search is active.
 
 ### `POST /api/messages/{id}/dlr`
 
@@ -85,6 +93,64 @@ curl -X POST http://msgpit:8080/api/messages/$ID/dlr \
 `status` is `delivered` or `failed`. The response says whether a callback was actually sent
 (`callbackSent` is false when no `MSGPIT_<PROVIDER>_DLR_URL` is configured) and includes the
 delivery reports so far, with what your application answered.
+
+### `POST /api/messages/{id}/forward`
+
+Sends a captured webhook to its hook's forward url again. Masked headers are left out and listed in
+`omittedHeaders`. Answers `409` when the hook has no forward url.
+
+### `GET /api/messages/{id}/body`
+
+The body of a captured webhook exactly as it arrived, as a download. A binary body is left out of
+`GET /api/messages/{id}`, where `webhook.binary` is `true` and `meta.size` gives its size; this is
+where to get it.
+
+## Webhooks
+
+### `GET /api/hooks`
+
+Every hook that received a request or has settings, with its url, settings and number of requests.
+
+### `GET`, `PUT` and `DELETE /api/hooks/{name}`
+
+Read, replace or reset one hook's settings. The signature secret is never returned; leave `secret`
+out of a `PUT` to keep the stored one.
+
+```bash
+curl -X PUT http://msgpit:8080/api/hooks/slack -H 'Content-Type: application/json' \
+  -d '{"status":503,"contentType":"text/plain","body":"down","delay":0,"cors":false,"forwardUrl":null}'
+```
+
+See [Webhooks](#docs/webhooks/webhooks) for what each setting does.
+
+## Push apps
+
+### `GET /api/push/apps`
+
+Every app that sent a push or has settings. `id` is the bundle id or Firebase project id, `name`
+the name shown (yours, or the derived one), `derivedName` what msgpit makes of the id, and
+`messages` how many pushes it holds.
+
+```json
+{"apps": [
+  {"id": "com.solvidi.app", "name": "Solvidi", "derivedName": "Solvidi", "icon": null, "messages": 3}
+]}
+```
+
+### `PUT /api/push/apps/{id}`
+
+Sets the name, the icon or both. A key left out keeps its value; `null` or an empty string resets
+it. The icon is a `data:` url of a png, jpeg, webp or svg image, at most 256 KB. Answers the app,
+or `400` with an `error`.
+
+```bash
+curl -X PUT http://msgpit:8080/api/push/apps/com.solvidi.app -H 'Content-Type: application/json' \
+  -d '{"name":"Solvidi Coach"}'
+```
+
+### `DELETE /api/push/apps/{id}`
+
+Resets the name and icon. Answers the app as it now is.
 
 ## Scenarios
 
@@ -103,9 +169,15 @@ so it cannot drift.
 
 ```json
 {"providers": [
-  {"id": "spryng", "channels": ["sms"], "deliveryReports": true, "errorScenarios": true}
+  {"id": "spryng", "channels": ["sms"], "deliveryReports": true, "errorScenarios": true,
+   "baseUrl": "http://msgpit:8080/spryng/v2"},
+  {"id": "fcm", "channels": ["push"], "deliveryReports": false, "errorScenarios": true,
+   "baseUrl": "http://msgpit:8080/fcm", "tokenUrl": "http://msgpit:8080/fcm/token"}
 ]}
 ```
+
+A provider that needs more than a base url lists the extra endpoints next to it, like FCM's
+`tokenUrl`.
 
 ## Live updates
 
@@ -118,8 +190,11 @@ id: 12
 data: {"type":"message","seq":12,"message":{...}}
 ```
 
-`type` is `message`, `status`, `read` or `cleared`. Pass `?seq=N` to resume after a known sequence number;
-the UI does this on reconnect so nothing is missed.
+`type` is `message`, `status`, `read`, `cleared` or `scenario` (armed, disarmed or used up).
+
+A new connection starts at the present: it sends the current `id` and then only what happens after
+it. To resume, send the last id you saw as a `Last-Event-ID` header, which `EventSource` does by
+itself on reconnect, or pass `?seq=N`. Only the most recent 1000 events are kept.
 
 ## Docs
 

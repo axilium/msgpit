@@ -1,5 +1,7 @@
 # Providers
 
+The SMS providers msgpit emulates. Push has its own providers page under Push.
+
 Each provider lives under its own route prefix, and the paths after that prefix mirror the real
 API exactly. So the only thing your application changes is the host part of the base URL.
 
@@ -78,6 +80,63 @@ Two details decide whether your endpoint accepts the report:
 
 Full API notes, including the casing inconsistencies worth knowing about, are in
 `src/Provider/Spryng/CLAUDE.md` in the repository.
+
+## MessageBird
+
+We emulate the **legacy REST API** at `rest.messagebird.com`, the one the official PHP SDK
+(`messagebird/php-rest-api`) talks to. Not the newer Bird platform API.
+
+**Base URL**
+
+```
+http://msgpit:8080/messagebird
+```
+
+A client that posts to a configured url sends to `http://msgpit:8080/messagebird/messages`.
+
+The official PHP SDK hardcodes `https://rest.messagebird.com` and has no setting for it. Its
+constructor does accept an `HttpClient` as second argument, and that one takes the endpoint, so
+pass your own:
+
+```php
+$client = new \MessageBird\Client($accessKey, new \MessageBird\Common\HttpClient('http://msgpit:8080/messagebird'));
+```
+
+A base URL with a path and plain http both work that way.
+
+**Authentication** is `Authorization: AccessKey <key>`. msgpit checks that the header has that
+shape and never looks at the key.
+
+**Implemented endpoints**
+
+| Method | Path | Status |
+|---|---|---|
+| POST | `/messages` | 201 |
+| GET | `/balance` | 200 |
+
+**Sending** accepts JSON, as the SDK sends it, and a form post, as the MessageBird examples do.
+`originator`, `body` and `recipients` are required. Recipients may be an array, one number or a
+comma separated list, with or without a plus. One request returns one message object with one
+`id`, and a `recipients.items` entry per number; msgpit stores one message per recipient, all
+sharing that id. `datacoding` (`plain`, `unicode`, `auto`) is kept with the message, but the
+encoding and segments shown are worked out from the body itself, so a body that needs unicode
+while the request says `plain` shows up as what it is.
+
+**Errors** use `{"errors":[{"code":..., "description":..., "parameter":...}]}`: a missing access
+key is 401 with code 2, a missing field 422 with code 9 and the field as `parameter`. The SDK turns
+every one of these into an exception.
+
+**Delivery reports** are GET requests with everything in the query string: `id`, `reference`,
+`recipient` (without plus), `status` (`delivered` or `delivery_failed`), `statusReason`,
+`statusDatetime`, `datacoding`, `mccmnc`, `messageLength`, `messagePartCount`, `ported` and
+`price[amount]`/`price[currency]`. msgpit sends them to the `reportUrl` of the message, or else to
+`MSGPIT_MESSAGEBIRD_DLR_URL`.
+
+As at MessageBird, **a message without a `reference` gets no delivery report**, whatever URL is
+set. If your endpoint never hears anything, that is the first thing to check. Your endpoint should
+answer 200.
+
+Full API notes are in `src/Provider/MessageBird/CLAUDE.md` in the repository.
 
 ## Adding one
 

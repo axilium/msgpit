@@ -1,7 +1,9 @@
-# Deliverability
+# Mail deliverability
 
 Every captured mail gets a report: what a receiving server is likely to hold against it, scored out
-of ten. It is the tab called **Deliverability**, and it sits last because it draws on all the others.
+of ten. It is the tab called **Deliverability**, the first of the verdicts after Headers, because it
+draws on the ones behind it. SMS has no such report; what happens to a text after it is sent is
+the delivery report, described under SMS, Providers.
 
 ## What the score means
 

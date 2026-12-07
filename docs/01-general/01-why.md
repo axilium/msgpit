@@ -32,7 +32,7 @@ the segment count and highlights the exact character responsible.
 
 You can test the unhappy path. Rate limits, invalid numbers, provider outages, rejected
 credentials: all reachable on demand, either by sending to a magic number or by arming a one-shot
-toggle. See [Failure scenarios](#docs/03-scenarios).
+toggle. See [Failure scenarios](#docs/general/scenarios).
 
 You get told when something arrives. The unread count sits in the tab title, and over https a
 desktop notification can announce a captured message while you are working somewhere else.
@@ -42,7 +42,7 @@ msgpit calls your webhook with the payload the provider would send, then shows y
 answered.
 
 Your integration tests get an assertion target. Send, then ask msgpit whether the message exists
-and what was in it. See [HTTP API](#docs/06-api).
+and what was in it. See [HTTP API](#docs/general/api).
 
 ## Mail too
 
@@ -50,7 +50,8 @@ The same reasoning applies to email, and for a long time the answer was Mailpit.
 fine tool, but running one catcher for mail and another for messages means two places to look,
 two APIs to assert against, and two things to explain to a new colleague. msgpit listens on SMTP
 as well, so there is one inbox for everything an application sends. See
-[Email](#docs/07-email).
+[Email](#docs/email/email). Push notifications and webhooks land there too: see [Push](#docs/push/push)
+and [Webhooks](#docs/webhooks/webhooks).
 
 ## Design decisions
 

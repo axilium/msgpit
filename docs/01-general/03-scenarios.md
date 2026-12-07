@@ -26,11 +26,16 @@ magic, nothing is stored and your application gets an error. That mirrors provid
 the entire request before accepting any of it. If you want two recipients to succeed and one to
 fail, send them as separate requests.
 
+**Push works the same way, through the device token.** An FCM token is free text, so send the
+magic number itself as the token, `+31600000001`. An APNs device token is hexadecimal, so use the
+digits only: `/3/device/31600000001`.
+
 ## One-shot toggle
 
 Sometimes the number matters: you want to see your own retry logic handle a rate limit on a real
-recipient. Pick a scenario in the toolbar and the **next** provider request fails, whatever it
-contains. The toggle then clears itself.
+recipient. Pick a scenario on the **Settings** page under **SMS** and the **next** provider request fails, whatever it
+contains. The toggle then clears itself. While it is armed, a red label in the top bar says so,
+and its cross disarms it.
 
 Through the API:
 
