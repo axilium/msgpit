@@ -56,9 +56,12 @@ final class ProviderContractTest extends TestCase
 
         /** @var array<string, string> $headers */
         $headers = is_array($fixture['headers'] ?? null) ? $fixture['headers'] : [];
-        $body = array_key_exists('body', $fixture)
-            ? json_encode($fixture['body'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
-            : '';
+        // A string body goes out verbatim, for form-encoded endpoints and for exact byte counts.
+        $body = match (true) {
+            !array_key_exists('body', $fixture) => '',
+            is_string($fixture['body']) => $fixture['body'],
+            default => json_encode($fixture['body'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        };
 
         $method = is_string($fixture['method'] ?? null) ? $fixture['method'] : 'GET';
         $path = is_string($fixture['path'] ?? null) ? $fixture['path'] : '/';
@@ -72,6 +75,11 @@ final class ProviderContractTest extends TestCase
 
         self::assertNotNull($response, "No route matched {$method} {$path}");
         self::assertSame($expected['status'], $response->status);
+
+        foreach (is_array($expected['headers'] ?? null) ? $expected['headers'] : [] as $name => $value) {
+            self::assertArrayHasKey($name, $response->headers, "response header {$name}");
+            self::assertMatchesExpectation($value, $response->headers[$name], "response header {$name}");
+        }
 
         if ($response->body === '') {
             self::assertSame([], $expected['body'], 'A response without a body cannot match one');
@@ -113,9 +121,19 @@ final class ProviderContractTest extends TestCase
         }
     }
 
-    /** Placeholders like "@uuid" assert a shape, since generated ids differ per run. */
+    /**
+     * Placeholders assert a shape, since generated ids differ per run: "@uuid", or "@match:" followed
+     * by a regular expression.
+     */
     private static function assertMatchesExpectation(mixed $expected, mixed $actual, string $context): void
     {
+        if (is_string($expected) && str_starts_with($expected, '@match:')) {
+            self::assertIsString($actual, $context);
+            self::assertMatchesRegularExpression(substr($expected, 7), $actual, $context);
+
+            return;
+        }
+
         if ($expected === '@uuid') {
             self::assertIsString($actual, $context);
             self::assertMatchesRegularExpression(self::UUID, $actual, $context);

@@ -1,0 +1,11 @@
+[
+    {
+        "to": "topic:news",
+        "from": "solvidi-prod-1a2b",
+        "meta": {
+            "title": "Schedule changed",
+            "silent": false,
+            "data": []
+        }
+    }
+]

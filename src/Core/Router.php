@@ -43,7 +43,7 @@ final readonly class Router
     {
         // Only ask when the provider can act on it: consuming the one-shot scenario for a provider
         // that ignores it would silently throw the toggle away.
-        if ($provider instanceof SupportsErrorScenarios) {
+        if ($provider instanceof SupportsErrorScenarios && $capture->scenarios) {
             $scenario = $this->scenarioFor($capture);
 
             // A forced scenario replaces the response and stores nothing: as far as the app is

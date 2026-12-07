@@ -1,0 +1,28 @@
+{
+    "method": "POST",
+    "path": "/apns/3/device/7c1f6b1e0e5f4d1a9c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5",
+    "headers": {
+        "authorization": "bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.c2lnbmF0dXJl",
+        "apns-topic": "com.solvidi.app",
+        "apns-push-type": "alert",
+        "content-type": "application/json",
+        "apns-id": "5F3E2B8A-1C4D-4E8F-9A7B-2D6C0E1F3A45",
+        "apns-priority": "10",
+        "apns-collapse-id": "booking-42",
+        "apns-expiration": "0"
+    },
+    "body": {
+        "aps": {
+            "alert": {
+                "title": "New booking",
+                "subtitle": "Tonight",
+                "body": "Ada booked yoga at 18:00"
+            },
+            "badge": 1,
+            "sound": "default",
+            "category": "BOOKING",
+            "thread-id": "bookings"
+        },
+        "bookingId": 42
+    }
+}

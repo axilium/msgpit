@@ -1,0 +1,20 @@
+[
+    {
+        "body": "iPhone body",
+        "meta": {
+            "title": "iPhone title",
+            "subtitle": "Tonight",
+            "body": "iPhone body",
+            "silent": false,
+            "image": "https://example.com/iphone.png",
+            "badge": 3,
+            "sound": "default",
+            "category": "BOOKING",
+            "threadId": "bookings",
+            "priority": "5",
+            "pushType": "alert",
+            "collapseKey": "booking-42",
+            "expiration": "1767225600"
+        }
+    }
+]

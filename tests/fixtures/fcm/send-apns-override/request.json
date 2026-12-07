@@ -1,0 +1,46 @@
+{
+    "method": "POST",
+    "path": "/fcm/v1/projects/solvidi-prod-1a2b/messages:send",
+    "headers": {
+        "authorization": "Bearer ya29.test-access-token",
+        "content-type": "application/json; charset=UTF-8"
+    },
+    "body": {
+        "message": {
+            "token": "fcm-device-token:APA91bHun4MxP5egoKMwt2KZFBaFUH",
+            "notification": {
+                "title": "Generic title",
+                "body": "Generic body",
+                "image": "https://example.com/generic.png"
+            },
+            "apns": {
+                "headers": {
+                    "apns-priority": "5",
+                    "apns-collapse-id": "booking-42",
+                    "apns-expiration": "1767225600",
+                    "apns-push-type": "alert"
+                },
+                "payload": {
+                    "aps": {
+                        "alert": {
+                            "title": "iPhone title",
+                            "subtitle": "Tonight",
+                            "body": "iPhone body"
+                        },
+                        "badge": 3,
+                        "sound": "default",
+                        "category": "BOOKING",
+                        "thread-id": "bookings"
+                    }
+                },
+                "fcm_options": {
+                    "image": "https://example.com/iphone.png"
+                }
+            },
+            "android": {
+                "priority": "HIGH",
+                "collapse_key": "android-key"
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+[
+    {
+        "meta": {
+            "silent": false,
+            "sound": "chime.caf",
+            "interruptionLevel": "time-sensitive",
+            "mutableContent": true,
+            "pushType": "alert"
+        }
+    }
+]

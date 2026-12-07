@@ -1,0 +1,12 @@
+[
+    {
+        "from": "com.solvidi.app",
+        "meta": {
+            "app": "com.solvidi.app",
+            "topic": "com.solvidi.app.voip",
+            "pushType": "voip",
+            "payloadLimit": 5120,
+            "silent": true
+        }
+    }
+]

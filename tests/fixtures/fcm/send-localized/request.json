@@ -1,0 +1,26 @@
+{
+    "method": "POST",
+    "path": "/fcm/v1/projects/solvidi-prod-1a2b/messages:send",
+    "headers": {
+        "authorization": "Bearer ya29.test-access-token",
+        "content-type": "application/json; charset=UTF-8"
+    },
+    "body": {
+        "message": {
+            "token": "fcm-device-token:APA91bHun4MxP5egoKMwt2KZFBaFUH",
+            "apns": {
+                "payload": {
+                    "aps": {
+                        "alert": {
+                            "title-loc-key": "BOOKING_TITLE",
+                            "loc-key": "BOOKING_BODY",
+                            "loc-args": [
+                                "Ada"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

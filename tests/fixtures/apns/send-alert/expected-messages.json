@@ -1,0 +1,29 @@
+[
+    {
+        "provider": "apns",
+        "channel": "push",
+        "from": "com.solvidi.app",
+        "to": "7c1f6b1e0e5f4d1a9c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5",
+        "body": "Ada booked yoga at 18:00",
+        "providerRef": "5f3e2b8a-1c4d-4e8f-9a7b-2d6c0e1f3a45",
+        "meta": {
+            "app": "com.solvidi.app",
+            "title": "New booking",
+            "subtitle": "Tonight",
+            "body": "Ada booked yoga at 18:00",
+            "silent": false,
+            "badge": 1,
+            "sound": "default",
+            "category": "BOOKING",
+            "threadId": "bookings",
+            "data": {
+                "bookingId": 42
+            },
+            "priority": "10",
+            "pushType": "alert",
+            "collapseKey": "booking-42",
+            "expiration": "0",
+            "payloadLimit": 4096
+        }
+    }
+]

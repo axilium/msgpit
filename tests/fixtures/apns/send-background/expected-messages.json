@@ -1,0 +1,16 @@
+[
+    {
+        "body": "",
+        "meta": {
+            "title": "",
+            "body": "",
+            "silent": true,
+            "pushType": "background",
+            "priority": "5",
+            "data": {
+                "sync": "bookings"
+            },
+            "payloadSize": 49
+        }
+    }
+]

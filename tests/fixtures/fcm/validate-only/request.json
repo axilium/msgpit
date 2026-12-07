@@ -1,0 +1,18 @@
+{
+    "method": "POST",
+    "path": "/fcm/v1/projects/solvidi-prod-1a2b/messages:send",
+    "headers": {
+        "authorization": "Bearer ya29.test-access-token",
+        "content-type": "application/json; charset=UTF-8"
+    },
+    "body": {
+        "validate_only": true,
+        "message": {
+            "token": "fcm-device-token:APA91bHun4MxP5egoKMwt2KZFBaFUH",
+            "notification": {
+                "title": "Dry run",
+                "body": "Not delivered"
+            }
+        }
+    }
+}

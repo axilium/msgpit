@@ -1,0 +1,6 @@
+{
+    "status": 200,
+    "body": {
+        "name": "@match:#^projects/solvidi-prod-1a2b/messages/0:\\d+%[0-9a-f]{16}$#"
+    }
+}
