@@ -1,0 +1,5 @@
+[
+    {
+        "to": "condition:'yoga' in topics && 'amsterdam' in topics"
+    }
+]

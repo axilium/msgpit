@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Msgpit\Core;
 
+use Msgpit\Hook\Settings;
 use Msgpit\Mime\ParsedMessage;
+use Msgpit\Mime\Part;
+use Msgpit\Push\App as PushApp;
 use PDO;
 use PDOStatement;
 
@@ -15,6 +18,8 @@ use PDOStatement;
  */
 final class Storage
 {
+    private const KEPT_EVENTS = 1000;
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly int $maxMessages = 1000,
@@ -164,14 +169,27 @@ final class Storage
         }
     }
 
-    public function markAllRead(): void
+    /** @param list<string>|null $ids Only these, as "Mark all read" in a folder means; null is everything. */
+    public function markAllRead(?array $ids = null): int
     {
-        $statement = $this->pdo->prepare('UPDATE messages SET read_at = :read_at WHERE read_at IS NULL');
-        $statement->execute(['read_at' => gmdate('Y-m-d\TH:i:s\Z')]);
+        if ($ids === []) {
+            return 0;
+        }
+
+        $sql = 'UPDATE messages SET read_at = ? WHERE read_at IS NULL';
+
+        if ($ids !== null) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+        }
+
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute([gmdate('Y-m-d\TH:i:s\Z'), ...($ids ?? [])]);
 
         if ($statement->rowCount() > 0) {
             $this->recordEvent('read', null);
         }
+
+        return $statement->rowCount();
     }
 
     public function unreadCount(): int
@@ -233,25 +251,132 @@ final class Storage
 
         $this->store($messages, $raw);
 
+        foreach ($messages as $message) {
+            $this->storeParts($message->id, $parsed->parts);
+        }
+    }
+
+    /** @param list<Part> $parts MIME parts of a mail, or the files of a form post. */
+    public function storeParts(string $messageId, array $parts): void
+    {
         $statement = $this->pdo->prepare(<<<'SQL'
             INSERT INTO parts (id, message_id, position, content_type, content_id, filename, disposition, size, content)
             VALUES (:id, :message_id, :position, :content_type, :content_id, :filename, :disposition, :size, :content)
             SQL);
 
-        foreach ($messages as $message) {
-            foreach ($parsed->parts as $position => $part) {
-                $statement->bindValue('id', Uuid::v4());
-                $statement->bindValue('message_id', $message->id);
-                $statement->bindValue('position', $position, PDO::PARAM_INT);
-                $statement->bindValue('content_type', $part->contentType);
-                $statement->bindValue('content_id', $part->contentId);
-                $statement->bindValue('filename', $part->filename);
-                $statement->bindValue('disposition', $part->isAttachment() ? 'attachment' : ($part->isInline() ? 'inline' : 'body'));
-                $statement->bindValue('size', $part->size(), PDO::PARAM_INT);
-                $statement->bindValue('content', $part->content, PDO::PARAM_LOB);
-                $statement->execute();
-            }
+        foreach ($parts as $position => $part) {
+            $statement->bindValue('id', Uuid::v4());
+            $statement->bindValue('message_id', $messageId);
+            $statement->bindValue('position', $position, PDO::PARAM_INT);
+            $statement->bindValue('content_type', $part->contentType);
+            $statement->bindValue('content_id', $part->contentId);
+            $statement->bindValue('filename', $part->filename);
+            $statement->bindValue('disposition', $part->isAttachment() ? 'attachment' : ($part->isInline() ? 'inline' : 'body'));
+            $statement->bindValue('size', $part->size(), PDO::PARAM_INT);
+            $statement->bindValue('content', $part->content, PDO::PARAM_LOB);
+            $statement->execute();
         }
+    }
+
+    /** Kept in the state table under hook:<name>; a hook nobody configured answers with the defaults. */
+    public function hookSettings(string $name): Settings
+    {
+        $statement = $this->pdo->prepare('SELECT value FROM state WHERE key = :key');
+        $statement->execute(['key' => 'hook:' . $name]);
+        $value = $statement->fetchColumn();
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($decoded) ? Settings::fromArray(self::meta($decoded)) : new Settings();
+    }
+
+    public function saveHookSettings(string $name, ?Settings $settings): void
+    {
+        if ($settings === null) {
+            $this->pdo->prepare('DELETE FROM state WHERE key = :key')->execute(['key' => 'hook:' . $name]);
+
+            return;
+        }
+
+        $statement = $this->pdo->prepare(
+            'INSERT INTO state (key, value) VALUES (:key, :value)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+        );
+        $statement->execute(['key' => 'hook:' . $name, 'value' => json_encode($settings->toArray(true), JSON_THROW_ON_ERROR)]);
+    }
+
+    /**
+     * Every hook that received something or was configured, with how many requests it holds.
+     *
+     * @return array<string, int>
+     */
+    public function hooks(): array
+    {
+        $statement = $this->pdo->query(<<<'SQL'
+            SELECT name, SUM(requests) AS requests FROM (
+                SELECT recipient AS name, COUNT(*) AS requests FROM messages WHERE channel = 'webhook' GROUP BY recipient
+                UNION ALL
+                SELECT substr(key, 6) AS name, 0 AS requests FROM state WHERE key LIKE 'hook:%'
+            ) GROUP BY name ORDER BY name
+            SQL);
+
+        $hooks = [];
+
+        foreach ($statement === false ? [] : self::rows($statement) as $row) {
+            $hooks[self::string($row['name'])] = self::int($row['requests']);
+        }
+
+        return $hooks;
+    }
+
+    /** Kept in the state table under push-app:<id>; an app nobody named gets the derived name. */
+    public function pushApp(string $id): PushApp
+    {
+        $statement = $this->pdo->prepare('SELECT value FROM state WHERE key = :key');
+        $statement->execute(['key' => 'push-app:' . $id]);
+        $value = $statement->fetchColumn();
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+
+        return PushApp::fromArray($id, self::meta($decoded));
+    }
+
+    public function savePushApp(PushApp $app): void
+    {
+        if ($app->isDefault()) {
+            $this->pdo->prepare('DELETE FROM state WHERE key = :key')->execute(['key' => 'push-app:' . $app->id]);
+
+            return;
+        }
+
+        $statement = $this->pdo->prepare(
+            'INSERT INTO state (key, value) VALUES (:key, :value)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+        );
+        $statement->execute(['key' => 'push-app:' . $app->id, 'value' => json_encode($app->toStored(), JSON_THROW_ON_ERROR)]);
+    }
+
+    /**
+     * Every app that sent a push or has settings, with how many pushes it holds.
+     *
+     * @return array<string, int>
+     */
+    public function pushApps(): array
+    {
+        $statement = $this->pdo->query(<<<'SQL'
+            SELECT id, SUM(messages) AS messages FROM (
+                SELECT sender AS id, COUNT(*) AS messages FROM messages
+                WHERE channel = 'push' AND sender IS NOT NULL GROUP BY sender
+                UNION ALL
+                SELECT substr(key, 10) AS id, 0 AS messages FROM state WHERE key LIKE 'push-app:%'
+            ) GROUP BY id ORDER BY id
+            SQL);
+
+        $apps = [];
+
+        foreach ($statement === false ? [] : self::rows($statement) as $row) {
+            $apps[self::string($row['id'])] = self::int($row['messages']);
+        }
+
+        return $apps;
     }
 
     /**
@@ -308,7 +433,7 @@ final class Storage
     }
 
     /**
-     * @param array{provider?: string, channel?: string, to?: string, since?: string} $filters
+     * @param array{provider?: string, channel?: string, to?: string, q?: string, since?: string} $filters
      * @return list<Message>
      */
     public function all(array $filters = []): array
@@ -326,6 +451,12 @@ final class Storage
         if (($filters['to'] ?? '') !== '') {
             $where[] = 'recipient LIKE :to';
             $bindings['to'] = '%' . $filters['to'] . '%';
+        }
+
+        // Searches what a person remembers about a message: who, what it said, a header.
+        if (($filters['q'] ?? '') !== '') {
+            $where[] = '(recipient LIKE :q OR sender LIKE :q OR body LIKE :q OR raw_request LIKE :q)';
+            $bindings['q'] = '%' . $filters['q'] . '%';
         }
 
         if (($filters['since'] ?? '') !== '') {
@@ -375,6 +506,30 @@ final class Storage
         $this->pdo->exec('DELETE FROM delivery_reports');
         $this->pdo->exec('DELETE FROM parts');
         $this->recordEvent('cleared', null);
+    }
+
+    /**
+     * Deletes the given messages with their parts and delivery reports: what "Delete" in a folder means.
+     *
+     * @param list<string> $ids
+     */
+    public function delete(array $ids): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        foreach (['parts', 'delivery_reports'] as $table) {
+            $this->pdo->prepare("DELETE FROM {$table} WHERE message_id IN ({$placeholders})")->execute($ids);
+        }
+
+        $statement = $this->pdo->prepare("DELETE FROM messages WHERE id IN ({$placeholders})");
+        $statement->execute($ids);
+        $this->recordEvent('cleared', null);
+
+        return $statement->rowCount();
     }
 
     public function recordDeliveryReport(
@@ -440,41 +595,54 @@ final class Storage
         ], self::rows($statement));
     }
 
-    /** One-shot: reading the scenario also clears it. */
-    public function consumeScenario(): ?Scenario
+    /** The armed scenario, left armed: for showing it, not for acting on it. */
+    public function scenario(): ?Scenario
     {
         $statement = $this->pdo->prepare("SELECT value FROM state WHERE key = 'scenario'");
         $statement->execute();
         $value = $statement->fetchColumn();
 
-        if (!is_string($value)) {
-            return null;
+        return is_string($value) ? Scenario::tryFrom($value) : null;
+    }
+
+    /** One-shot: reading the scenario also clears it. */
+    public function consumeScenario(): ?Scenario
+    {
+        $scenario = $this->scenario();
+
+        if ($scenario !== null) {
+            $this->pdo->exec("DELETE FROM state WHERE key = 'scenario'");
+
+            // A forced failure stores no message, so without this no tab would learn it was used.
+            $this->recordEvent('scenario', null);
         }
 
-        $this->pdo->exec("DELETE FROM state WHERE key = 'scenario'");
-
-        return Scenario::tryFrom($value);
+        return $scenario;
     }
 
     public function setScenario(?Scenario $scenario): void
     {
         if ($scenario === null) {
             $this->pdo->exec("DELETE FROM state WHERE key = 'scenario'");
-
-            return;
+        } else {
+            $statement = $this->pdo->prepare(
+                "INSERT INTO state (key, value) VALUES ('scenario', :value)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            );
+            $statement->execute(['value' => $scenario->value]);
         }
 
-        $statement = $this->pdo->prepare(
-            "INSERT INTO state (key, value) VALUES ('scenario', :value)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        );
-        $statement->execute(['value' => $scenario->value]);
+        $this->recordEvent('scenario', null);
     }
 
     private function recordEvent(string $type, ?string $messageId): void
     {
         $statement = $this->pdo->prepare('INSERT INTO events (type, message_id) VALUES (:type, :message_id)');
         $statement->execute(['type' => $type, 'message_id' => $messageId]);
+
+        // A stream only ever reads the tail, so the table keeps a window instead of every event since boot.
+        $prune = $this->pdo->prepare('DELETE FROM events WHERE seq <= :cutoff');
+        $prune->execute(['cutoff' => (int) $this->pdo->lastInsertId() - self::KEPT_EVENTS]);
     }
 
     private function prune(): void

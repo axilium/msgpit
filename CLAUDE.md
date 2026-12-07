@@ -14,9 +14,9 @@ everything in a web UI.
 
 ## Non-goals
 
-- No real delivery, ever. msgpit reaches outside in exactly three cases: delivery-report callbacks
-  to the app, the link check, and the DNS lookups behind the authentication checks. The last two
-  only run when someone presses the button.
+- No real delivery, ever. msgpit reaches outside in exactly four cases: delivery-report callbacks
+  to the app, webhooks forwarded to the app, the link check, and the DNS lookups behind the
+  authentication checks. The last two only run when someone presses the button.
 - No credential validation (only check that auth has the right *shape*).
 - No inbound messages, no multi-user, no auth on the UI, no persistence guarantees.
 - No full API coverage per provider: only the endpoints our apps actually use.
@@ -30,6 +30,8 @@ everything in a web UI.
   mounting the source over `/app` during development.
 - Server: PHP built-in server, `PHP_CLI_SERVER_WORKERS=16 php -S 0.0.0.0:8080 -t public public/index.php`.
   Each open SSE connection holds a worker for as long as the tab is open, hence the headroom.
+  The image sets `enable_post_data_reading=0`: otherwise PHP parses a multipart body into `$_FILES`
+  and `php://input` arrives empty, and the raw body is the thing we store.
 - Storage: SQLite via PDO. DB file at `$MSGPIT_DB` (default `/data/msgpit.sqlite`). Schema is created on
   boot if missing. Losing data on container reset is acceptable.
 - UI: vanilla JS/CSS in `public/ui/`, no build step. Live updates via SSE (`GET /api/stream`),
@@ -281,6 +283,66 @@ is a REPORT request and a reply with the score and the rules; nothing is install
   says something about content and nothing about what a real filter would decide. Do not present
   it as a prediction.
 
+## Webhooks
+
+Anything sent to `/hook/<name>/...` is stored, whatever the method, path or body: webhook.site,
+but local. For webhooks the app sends out, and for ones a service sends in through a tunnel.
+
+- **Core, not a provider**, for the same reason as SMTP: a provider mirrors one API, a hook accepts
+  whatever arrives. Stored as a message with provider `hook`, channel `webhook` and the hook name
+  as `to`, so the list, filters, stream, unread count and pruning work unchanged. `/hook` is
+  matched before the provider router, which makes `hook` a reserved provider id.
+- **No creation step.** The first request makes the hook. Settings (answer, delay, CORS, forward
+  url, signature) live in the `state` table under `hook:<name>`; an unconfigured hook answers
+  `200 {}`. `?msgpit-status=` and `?msgpit-delay=` override per request, for tests, and are never
+  stored or forwarded.
+- **The sender gets msgpit's answer, never the app's.** It is sent and flushed before the forward
+  starts, so a slow app cannot make a sender time out, and a failure status can make a sender retry
+  while the app keeps answering normally. Forward attempts go in `delivery_reports`; a 2xx marks the
+  message delivered. Redirects are reported, not followed.
+- **Secrets stay masked**, here too. The live forward carries the real headers; a replay and the
+  curl command only have what was stored, so masked headers are left out and the UI names them.
+  Making replays exact was considered and rejected: it would mean storing credentials.
+- The signature check is a generic HMAC (header, algorithm, hex or base64, prefix), verified when a
+  request is opened rather than at capture, so a secret entered afterwards still checks old
+  requests. Schemes that sign more than the body (Stripe's timestamp) are out of scope until asked.
+- Form bodies are split by `Hook\FormData`, not `Mime\Parser`: the parser normalises line endings,
+  which is right for base64 mail and corrupts a raw upload. Uploaded files go in `parts`.
+
+## Push
+
+`fcm` (FCM HTTP v1, plus the OAuth token endpoint the Google SDK calls first) and `apns` are
+ordinary providers on channel `push`; see their own CLAUDE.md files. `Push\Notification` resolves
+what an iPhone would show, so the UI never interprets a payload itself.
+
+- **The preview is always an iPhone lock screen**, for FCM too. The user asked for one picture,
+  not a platform switch. The phone is a picture of someone else's screen, so its colours are
+  literal and do not follow the theme.
+- A push names its app by id only (bundle id, FCM project id). `Push\App` derives a readable name;
+  a name and icon per app can be set on the Push tab, stored in `state` as `push-app:<id>`.
+- **An application reaches msgpit for FCM through a Guzzle handler**, decided after looking at the
+  apps that use this. kreait/firebase hardcodes the googleapis hosts, so the handler rewrites
+  `fcm.googleapis.com` and `oauth2.googleapis.com` to msgpit, only when `MSGPIT_URL` is set. It
+  has to be a handler, not a middleware: kreait builds the token client with the handler only.
+  The recipe is in `docs/04-push/01-push.md`; DNS tricks and proxies were rejected (no TLS here,
+  and msgpit is not a proxy).
+- APNs is HTTP/2-only in reality and the built-in server speaks HTTP/1.1; certificate auth lives in
+  the TLS handshake. Both are documented limits, not bugs to fix.
+- The token endpoint never consumes the one-shot scenario (`Capture` with `scenarios: false`):
+  it is called before every send, and would otherwise eat the failure meant for the send.
+
+### The settings page
+
+One overlay for everything msgpit can be told, opened from the gear in the top bar, with a tab
+per channel: SMS (the one-shot scenario, which used to be a select in the top bar, and the
+delivery-report settings), Mail, Push (a name and icon per app), Webhooks (a hook list with the
+form beside it), then Configuration for what belongs to no channel. A channel tab shows its
+environment settings read-only, from `GET /api/providers`, so Mail has a tab even with nothing to
+edit. It is an overlay rather than a view so the inbox keeps its place behind it. An armed
+scenario shows as a red label in the top bar wherever you are, because a forgotten one makes the next test fail for no visible
+reason. Configuration is shown rather than editable: it belongs to the project's Docksal files, and
+a variable that never arrived is the hardest misconfiguration to spot otherwise.
+
 ## Architecture
 
 ```
@@ -292,6 +354,9 @@ src/
     Spryng/        SpryngProvider.php
     MessageBird/   MessageBirdProvider.php
     Fcm/           FcmProvider.php
+    Apns/          ApnsProvider.php
+  Hook/       webhook receiver: Receiver, Settings, Signature, FormData, Curl
+  Push/       Notification, Alert, App: what a push shows and which app sent it
 providers.php     registry: list of provider classes
 public/
   index.php       front controller + autoloader
@@ -333,8 +398,18 @@ a secure context and Docksal serves http by default, so on http the button says 
 https address rather than failing silently. Keep that fallback: it is the difference between a
 feature that looks broken and one that explains itself.
 
+The sidebar is a folder per channel (SMS, Email, Push, WhatsApp, Webhooks), each holding who sent
+it: the sender for SMS, the sender's domain for mail, the app for push, the hook name for
+webhooks. That is how a message is looked for; the provider is a small label beside the group.
+A channel that can receive shows while empty, collapsing is remembered in `localStorage`, and
+the grouping lives in `public/ui/sidebar.js` so it is tested without a browser.
+
 The UI's top bar is dark in both light and dark themes; the workspace below it is the lighter
 surface. Colours come from the custom properties at the top of `style.css`, never hardcoded.
+Dark rules hang off `:root[data-theme="dark"]`, never off `prefers-color-scheme`: `theme.js`
+resolves Auto, Light or Dark (button in the top bar, same choice under Settings > Configuration,
+kept in `localStorage`) to that attribute, and an inline script in `index.html` does it before
+the first paint so a dark page does not flash light.
 
 **Only content can be selected, never the furniture.** The interface is chrome and the message is
 the content: dragging across the message list used to leave half of it highlighted, which looks
@@ -393,8 +468,8 @@ Providers are pure translators: parse request, validate required fields and auth
   Store and show the callback response status/body in the UI.
 - **Error scenarios** (`Core/Scenario`): generic scenarios `InvalidNumber`, `Unauthorized`,
   `RateLimited`, `ServerError`. Triggered by magic recipient numbers (`+31600000001` invalid number,
-  `+31600000002` server error, ...; list defined in one place in core) or by a one-shot UI toggle
-  "next request fails with X". Only applies to providers implementing `SupportsErrorScenarios`.
+  `+31600000002` server error, ...; list defined in one place in core) or by a one-shot toggle on
+  the Settings page, "next request fails with X". Only applies to providers implementing `SupportsErrorScenarios`.
 - **Auth shape check**: provider checks the expected auth mechanism is present (Bearer, Basic,
   AccessKey header, token in body). Missing auth returns the provider's real 401 response.
 
@@ -404,13 +479,13 @@ Providers are pure translators: parse request, validate required fields and auth
 |---|---|
 | `/{provider}/...` | Emulated provider endpoints |
 | `GET /` | UI |
-| `GET /api/messages?provider=&channel=&to=&since=` | List messages (newest first) |
+| `GET /api/messages?provider=&channel=&to=&q=&since=` | List messages (newest first) |
 | `GET /api/messages/{id}` | Message detail incl. raw request and DLR history |
-| `DELETE /api/messages` | Clear all |
+| `DELETE /api/messages` | Clear all, or `{"ids":[...]}` only those |
 | `POST /api/messages/import` | Import a raw `.eml` (body is the file) |
 | `POST /api/messages/{id}/authentication` | Rebuild the report with the DNS checks. Asks DNS |
 | `POST /api/messages/{id}/read` | Mark one message read |
-| `POST /api/messages/read` | Mark everything read |
+| `POST /api/messages/read` | Mark everything read, or `{"ids":[...]}` only those |
 | `POST /api/messages/{id}/dlr` | `{"status":"delivered"}` send delivery report |
 | `POST /api/scenario` | `{"scenario":"ServerError"}` one-shot failure for next provider request |
 | `GET /api/providers` | Enabled providers and their capabilities |
@@ -418,6 +493,10 @@ Providers are pure translators: parse request, validate required fields and auth
 | `GET /api/scenarios` | Scenario catalogue with the magic numbers, read from the code |
 | `GET /api/docs` and `GET /api/docs/{slug}` | Reference pages from `docs/` as Markdown |
 | `GET /api/stream` | SSE stream of new messages and status changes |
+| `/hook/{name}/...` | Webhook receiver, any method |
+| `GET /api/hooks`, `GET/PUT/DELETE /api/hooks/{name}` | Webhook settings |
+| `POST /api/messages/{id}/forward` | Forward a captured webhook again |
+| `GET /api/messages/{id}/body` | A webhook body as a download; the detail leaves a binary one out |
 | `GET /healthz` | Health check |
 
 The `/api` routes are also meant for integration tests in consuming projects (assert that a message
@@ -434,6 +513,8 @@ was sent, then clear).
 | `MSGPIT_<PROVIDER>_DLR_HEADER` | - | Header name authenticating that callback |
 | `MSGPIT_<PROVIDER>_DLR_SECRET` | - | Its value. Both or neither |
 | `MSGPIT_DNS` | on | `off` disables every DNS lookup, for working offline |
+| `MSGPIT_HOOK_<NAME>_FORWARD` | - | Forward url for a webhook; the hook's own setting wins |
+| `MSGPIT_RELOAD` | `0` | `1` reloads open tabs when `public/ui` or `docs` changes. Development of msgpit only |
 
 ## Adding a provider (checklist)
 
@@ -460,6 +541,11 @@ fin exec composer test          # PHPUnit
 fin exec composer stan          # PHPStan (level max)
 fin config                      # show merged Docksal config when debugging
 ```
+
+`MSGPIT_RELOAD=1` is set in this repo's Docksal config: the SSE stream watches `public/ui` and
+`docs` and tells every open tab to reload when a file is saved, so UI work needs no manual
+refresh. PHP changes need none either, since every request runs the current source. Not
+documented in `docs/`: it is for working on msgpit, not with it.
 
 Manual testing: send requests with curl from the `cli` container to `http://msgpit:8080/<provider>/...`.
 
@@ -504,9 +590,13 @@ Image: `ghcr.io/axilium/msgpit`, built for amd64 and arm64.
 
 ## Documentation
 
-Reference documentation lives in `docs/` as plain Markdown, numbered for reading order
-(`01-why.md`, `02-getting-started.md`, ...). The same files are served in the UI under
-**Reference**, rendered by `public/ui/markdown.js`.
+Reference documentation lives in `docs/` as plain Markdown, one numbered directory per channel
+(`01-general`, `02-sms`, ...) whose `README.md` names the group, with numbered pages inside. The
+numbers set the reading order and stay out of the slug (`02-sms/01-providers.md` is
+`#docs/sms/providers`), so renumbering breaks no link. A provider is documented under its channel:
+SMS providers on the SMS page, FCM and APNs under Push. The same files are served in the UI under
+**Reference**, rendered by `public/ui/markdown.js`, in an overlay like the settings page with the
+pages listed on the left, so the inbox keeps its place behind it.
 
 - One source, two audiences: readable on GitHub and in an editor, rendered in the app.
 - Write for someone using msgpit, not for someone maintaining it. Maintenance notes belong in
@@ -544,8 +634,8 @@ framework and a half-finished clone of one.
 
 - Add runtime Composer dependencies or a framework.
 - Reference concrete providers from core.
-- Validate credential values, or make an outbound call other than a delivery-report callback or a
-  link check the user asked for.
+- Validate credential values, or make an outbound call other than a delivery-report callback, a
+  forwarded webhook, or a link check or DNS lookup the user asked for.
 - Log or display secrets unmasked (mask `Authorization`, API keys and tokens in stored raw requests).
 - Reimplement a third-party library ourselves to avoid adding it. Ask first.
 

@@ -11,4 +11,5 @@ enum Channel: string
     case Email = 'email';
     case Push = 'push';
     case WhatsApp = 'whatsapp';
+    case Webhook = 'webhook';
 }

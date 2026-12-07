@@ -1,0 +1,15 @@
+{
+    "status": 201,
+    "body": {
+        "id": "@match:/^[0-9a-f]{32}$/",
+        "recipients": {
+            "totalCount": 3,
+            "totalSentCount": 3,
+            "items": [
+                {"recipient": 31611111111, "status": "sent"},
+                {"recipient": 31622222222, "status": "sent"},
+                {"recipient": 447711000032, "status": "sent"}
+            ]
+        }
+    }
+}

@@ -1,0 +1,26 @@
+{
+    "status": 201,
+    "body": {
+        "id": "@match:/^[0-9a-f]{32}$/",
+        "href": "@match:#^https://rest\\.messagebird\\.com/messages/[0-9a-f]{32}$#",
+        "direction": "mt",
+        "type": "sms",
+        "originator": "Acme",
+        "body": "Your code is 123456",
+        "reference": "booking-4821",
+        "validity": null,
+        "gateway": null,
+        "typeDetails": {},
+        "datacoding": "plain",
+        "mclass": 1,
+        "scheduledDatetime": null,
+        "createdDatetime": "@match:/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+00:00$/",
+        "recipients": {
+            "totalCount": 1,
+            "totalSentCount": 1,
+            "totalDeliveredCount": 0,
+            "totalDeliveryFailedCount": 0,
+            "items": [{"recipient": 31612345678, "status": "sent", "messagePartCount": 1}]
+        }
+    }
+}

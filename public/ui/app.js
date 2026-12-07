@@ -1,8 +1,17 @@
 import {renderMarkdown} from '/ui/markdown.js';
 import {renderRawMessage} from '/ui/rawmessage.js';
 import {renderHtmlSource} from '/ui/htmlsource.js';
+import {forwardVariable, mountHookSettings} from '/ui/hooksettings.js';
+import {HOOK_NAME, readableScenario, renderHookList, renderPushAppList, renderSettings, settingsTab} from '/ui/settings.js';
+import {appColour, appFor, appInitial, dataValue, describeTarget, isPush, lockClock, lockDate, payloadUsage, pushFacts, pushHeadline, relativeTime, renderPhone, requestBody as pushBody} from '/ui/push.js';
+import {mountPushAppSettings} from '/ui/pushsettings.js';
+import {buildTree, collapsedChannels, matchesFilter, toggleCollapsed} from '/ui/sidebar.js';
+import {applyTheme, followSystem, nextTheme, saveTheme, storedTheme, THEMES} from '/ui/theme.js';
 
 const FALLBACK_POLL_MS = 2000;
+
+// Often enough for the minute on the lock screen preview to roll over on time.
+const LOCK_CLOCK_MS = 10_000;
 
 /** A drag only keeps firing while it is over the window, so silence means it ended elsewhere. */
 const DRAG_IDLE_MS = 400;
@@ -10,24 +19,43 @@ const DRAG_IDLE_MS = 400;
 /**
  * The url says what you are looking at, so a refresh lands you back there: which message, which
  * tab, or which reference page. A bare tab name is still understood, since that is what the
- * earlier links looked like.
+ * earlier links looked like. A folder goes in front as `f/<channel>/<group>/`, its parts encoded
+ * one by one because a group name is chosen by whoever sent the message.
  *
- * @return {{message: ?string, tab: ?string, doc: ?string}}
+ * @return {{message: ?string, tab: ?string, doc: ?string, settings: ?{tab: string, hook: ?string}, folder: ?{channel: string, group: string}}}
  */
 function readHash() {
-    const hash = decodeURIComponent(location.hash.slice(1));
+    const raw = location.hash.slice(1);
+
+    if (raw.startsWith('f/')) {
+        const [, channel, group = '', ...rest] = raw.split('/');
+        return {...readInboxHash(rest.join('/')), folder: {channel: decodeURIComponent(channel), group: decodeURIComponent(group)}};
+    }
+
+    return readInboxHash(raw);
+}
+
+function readInboxHash(raw) {
+    const hash = decodeURIComponent(raw);
+    const none = {message: null, tab: null, doc: null, settings: null, folder: null};
 
     if (hash.startsWith('docs/')) {
-        return {message: null, tab: null, doc: hash.slice('docs/'.length)};
+        return {...none, doc: hash.slice('docs/'.length)};
+    }
+
+    if (hash === 'settings' || hash.startsWith('settings/')) {
+        const [, tab, hook] = hash.split('/');
+
+        return {...none, settings: {tab: settingsTab(tab), hook: hook || null}};
     }
 
     if (hash.startsWith('m/')) {
         const [id, tab] = hash.slice(2).split('/');
 
-        return {message: id || null, tab: tab || null, doc: null};
+        return {...none, message: id || null, tab: tab || null};
     }
 
-    return {message: null, tab: /^[a-z]+$/.test(hash) ? hash : null, doc: null};
+    return {...none, tab: /^[a-z]+$/.test(hash) ? hash : null};
 }
 const SEGMENT_LIMITS = {'GSM-7': {single: 160, concatenated: 153}, 'UCS-2': {single: 70, concatenated: 67}};
 
@@ -36,16 +64,19 @@ const el = {
     empty: document.getElementById('empty'),
     detail: document.getElementById('detail'),
     search: document.getElementById('search'),
-    scenario: document.getElementById('scenario'),
+    settingsToggle: document.getElementById('settings-toggle'),
+    settings: document.getElementById('settings'),
+    armed: document.getElementById('armed'),
     clear: document.getElementById('clear'),
     markRead: document.getElementById('mark-read'),
     notify: document.getElementById('notify'),
+    themeToggle: document.getElementById('theme-toggle'),
     navAll: document.getElementById('nav-all'),
-    navProviders: document.getElementById('nav-providers'),
-    navChannels: document.getElementById('nav-channels'),
+    navTree: document.getElementById('nav-tree'),
     navDocs: document.getElementById('nav-docs'),
     docsToggle: document.getElementById('docs-toggle'),
     docs: document.getElementById('docs'),
+    reference: document.getElementById('reference'),
     workspace: document.querySelector('.workspace'),
     statMessages: document.getElementById('stat-messages'),
     statSegments: document.getElementById('stat-segments'),
@@ -71,11 +102,22 @@ const state = {
     // Any tab name is accepted here; renderDetail falls back when the message has no such tab,
     // so this list cannot fall behind the tabs themselves.
     tab: opened.tab ?? 'message',
-    filter: {provider: '', channel: ''},
+    filter: opened.folder ?? {channel: '', group: ''},
+    availableChannels: [],
     search: '',
+    // Ids the server matched on everything it stored, headers and full bodies included. Null while
+    // that answer is out, so the list falls back to what the client can match by itself.
+    searchIds: null,
     signature: '',
+    providersSignature: '',
     // A url that names a message counts as a choice, so refresh() will not auto-open the newest.
-    touched: opened.message !== null || opened.doc !== null,
+    touched: opened.message !== null || opened.doc !== null || opened.settings !== null,
+    // The settings page while it is open: its tab, the selected hook, and a new hook not yet saved.
+    settings: null,
+    hooks: [],
+    config: null,
+    version: '',
+    forwardNotes: {},
     doc: null,
     mailBody: 'html',
     rawView: 'structured',
@@ -87,17 +129,22 @@ const state = {
     authResults: {},
     authFailed: {},
     checkingLinks: false,
-    endpoints: {providers: [], smtp: null},
+    endpoints: {providers: [], smtp: null, hook: null},
     scenarios: [],
     unread: 0,
     dlrProviders: [],
+    // Push apps with their names and icons; null until asked, so the first push detail asks.
+    pushApps: null,
 };
 
 const api = async (path, options = {}) => {
     const response = await fetch(`/api${path}`, {headers: {'Content-Type': 'application/json'}, ...options});
 
     if (!response.ok) {
-        throw new Error(`${options.method ?? 'GET'} /api${path} failed: ${response.status}`);
+        // The API says what was wrong in an error field, and that is worth more than a status code.
+        const {error} = await response.json().catch(() => ({}));
+
+        throw new Error(error ?? `${options.method ?? 'GET'} /api${path} failed: ${response.status}`);
     }
 
     return response.status === 204 ? null : response.json();
@@ -203,11 +250,7 @@ const formatJson = (value) => {
 };
 
 const visibleMessages = () => state.messages.filter((message) => {
-    if (state.filter.provider && message.provider !== state.filter.provider) {
-        return false;
-    }
-
-    if (state.filter.channel && message.channel !== state.filter.channel) {
+    if (!matchesFilter(message, state.filter)) {
         return false;
     }
 
@@ -215,55 +258,121 @@ const visibleMessages = () => state.messages.filter((message) => {
 
     return needle === ''
         || message.to.toLowerCase().includes(needle)
-        || message.body.toLowerCase().includes(needle);
+        || message.body.toLowerCase().includes(needle)
+        || (state.searchIds?.has(message.id) ?? false);
 });
 
+const isNarrowed = () => state.filter.channel !== '' || state.search !== '';
+
+/** Inside a folder or a search the button only reaches what is shown, and says so. */
+const renderClear = () => {
+    const count = visibleMessages().length;
+
+    el.clear.textContent = isNarrowed() ? `Delete ${count}` : 'Delete all';
+    el.clear.title = isNarrowed() ? `Delete the ${plural(count, 'message')} shown, nothing else` : 'Delete every message';
+    el.clear.disabled = count === 0;
+
+    // The same goes for marking read: a folder with nothing unread has nothing to offer.
+    const unread = isNarrowed() ? visibleMessages().filter((message) => !message.read).length : state.unread;
+
+    el.markRead.hidden = unread === 0;
+    el.markRead.textContent = isNarrowed() ? `Mark ${unread} read` : 'Mark all read';
+    el.markRead.title = isNarrowed() ? `Mark the ${plural(unread, 'unread message')} shown as read` : 'Mark every message as read';
+};
+
 const renderSidebar = () => {
-    const countBy = (key) => state.messages.reduce((totals, message) => {
-        const tally = totals[message[key]] ?? {total: 0, unread: 0};
-
-        return {
-            ...totals,
-            [message[key]]: {total: tally.total + 1, unread: tally.unread + (message.read ? 0 : 1)},
-        };
-    }, {});
-
-    const item = (label, tally, type, value) => `
-        <li>
-            <button type="button" data-filter="${type}" data-value="${escapeHtml(value)}"
-                    aria-current="${state.filter[type] === value}">
-                <span>${escapeHtml(label)}</span>
-                <span class="count">
-                    ${tally.unread > 0 ? `<span class="unread-count">${tally.unread}</span>` : ''}
-                    ${tally.total}
-                </span>
-            </button>
-        </li>
+    const count = (tally) => `
+        <span class="count">
+            ${tally.unread > 0 ? `<span class="unread-count">${tally.unread}</span>` : ''}
+            ${tally.total}
+        </span>
     `;
 
     el.navAll.innerHTML = `
         <li>
-            <button type="button" data-filter="all" data-value=""
-                    aria-current="${!state.filter.provider && !state.filter.channel}">
+            <button type="button" data-filter-channel="" data-filter-group=""
+                    aria-current="${!state.filter.channel && !state.filter.group}">
                 <span>All messages</span>
-                <span class="count">
-                    ${state.unread > 0 ? `<span class="unread-count">${state.unread}</span>` : ''}
-                    ${state.messages.length}
-                </span>
+                ${count({total: state.messages.length, unread: state.unread})}
             </button>
         </li>
     `;
 
-    const providers = countBy('provider');
-    const channels = countBy('channel');
+    const collapsed = collapsedChannels();
+    const extraGroups = {webhook: state.hooks.map((hook) => hook.name)};
+    const tree = buildTree(state.messages, {available: state.availableChannels, extraGroups});
 
-    el.navProviders.innerHTML = Object.entries(providers)
-        .map(([name, tally]) => item(name, tally, 'provider', name))
-        .join('') || '<li><button type="button" disabled><span>None yet</span></button></li>';
+    const appOf = (id) => appFor({from: id, meta: {app: id}}, state.pushApps ?? []);
+    const pushNames = (tree.find((channel) => channel.id === 'push')?.groups ?? []).map((item) => appOf(item.name).name);
 
-    el.navChannels.innerHTML = Object.entries(channels)
-        .map(([name, tally]) => item(name, tally, 'channel', name))
-        .join('') || '<li><button type="button" disabled><span>None yet</span></button></li>';
+    // A push app is known by its bundle id or project; the name and icon are what a person recognises.
+    // Two apps can derive the same name (a prod and a test project), and then only the id tells them apart.
+    const groupLabel = (channel, name) => {
+        if (channel !== 'push') {
+            return `<span class="nav-label">${escapeHtml(name)}</span>`;
+        }
+
+        const app = appOf(name);
+        const label = pushNames.filter((other) => other === app.name).length > 1 ? app.id : app.name;
+        const icon = app.icon
+            ? `<img class="nav-app-icon" src="${escapeHtml(app.icon)}" alt="">`
+            : `<span class="nav-app-icon" style="background: ${appColour(app.id)}">${escapeHtml(appInitial(app.name))}</span>`;
+
+        return `${icon}<span class="nav-label" title="${escapeHtml(app.id)}">${escapeHtml(label)}</span>`;
+    };
+
+    const group = (channel, item) => {
+        const tag = channel.id !== 'webhook' && item.providers.length === 1
+            ? `<span class="nav-provider">${escapeHtml(item.providers[0])}</span>`
+            : '';
+        const settings = channel.id === 'webhook' ? `
+            <button type="button" class="nav-settings" data-hook-settings="${escapeHtml(item.name)}"
+                    title="Settings for ${escapeHtml(item.name)}">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2.5 4.5h11M2.5 11.5h11"/>
+                    <circle cx="6" cy="4.5" r="1.8"/>
+                    <circle cx="10.5" cy="11.5" r="1.8"/>
+                </svg>
+                <span class="sr-only">Settings for ${escapeHtml(item.name)}</span>
+            </button>
+        ` : '';
+
+        return `
+            <li class="nav-group">
+                <button type="button" data-filter-channel="${channel.id}" data-filter-group="${escapeHtml(item.name)}"
+                        aria-current="${state.filter.channel === channel.id && state.filter.group === item.name}">
+                    <span class="nav-name">${groupLabel(channel.id, item.name)}${tag}</span>
+                    ${count(item)}
+                </button>
+                ${settings}
+            </li>
+        `;
+    };
+
+    el.navTree.innerHTML = tree.map((channel) => {
+        const open = !collapsed.has(channel.id);
+
+        return `
+            <li class="nav-channel">
+                <div class="nav-folder">
+                    <button type="button" class="nav-caret" data-toggle-channel="${channel.id}"
+                            aria-expanded="${open}" ${channel.groups.length === 0 ? 'disabled' : ''}
+                            title="${open ? 'Collapse' : 'Expand'} ${escapeHtml(channel.label)}">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>
+                    </button>
+                    <button type="button" data-filter-channel="${channel.id}" data-filter-group=""
+                            aria-current="${state.filter.channel === channel.id && !state.filter.group}"
+                            ${!open && state.filter.channel === channel.id && state.filter.group ? 'data-holds-current' : ''}>
+                        <span>${escapeHtml(channel.label)}</span>
+                        ${count(channel)}
+                    </button>
+                </div>
+                ${open && channel.groups.length > 0
+                    ? `<ul class="nav nav-groups">${channel.groups.map((item) => group(channel, item)).join('')}</ul>`
+                    : ''}
+            </li>
+        `;
+    }).join('') || '<li><button type="button" disabled><span>Nothing yet</span></button></li>';
 };
 
 /** The unread count belongs in the title too: the tab is often the only thing you can see. */
@@ -277,6 +386,7 @@ const renderStats = () => {
     const recipients = new Set(messages.map((message) => message.to)).size;
 
     renderTitle();
+    renderClear();
     el.statMessages.textContent = plural(messages.length, 'message');
     el.statSegments.textContent = plural(segments, 'segment');
     el.statRecipients.textContent = plural(recipients, 'recipient');
@@ -284,14 +394,19 @@ const renderStats = () => {
 
 /**
  * What to point an application at, taken from the running instance rather than written down here:
- * every enabled provider with its own base url, plus smtp when it is listening.
+ * every enabled provider with its own base url, smtp when it is listening, and the webhook
+ * receiver, where any name after the base url is a hook of its own.
  */
 const renderEmptyState = () => {
     const rows = state.endpoints.providers
-        .map((provider) => [provider.id, provider.baseUrl])
+        .flatMap((provider) => [
+            [provider.id, provider.baseUrl],
+            ...(provider.tokenUrl ? [[`${provider.id} token`, provider.tokenUrl]] : []),
+        ])
         .concat(state.endpoints.smtp
             ? [['email', `smtp://${state.endpoints.smtp.host}:${state.endpoints.smtp.port}`]]
-            : []);
+            : [])
+        .concat(state.endpoints.hook ? [['webhook', `${state.endpoints.hook.baseUrl}<name>`]] : []);
 
     el.empty.innerHTML = rows.length === 0
         ? 'Nothing captured yet.'
@@ -321,16 +436,74 @@ const recipientLabel = (message) => {
     return more > 0 ? `${first} +${more}` : first;
 };
 
+/** What msgpit answered the sender, as a tag: the status is the thing a hook test is usually about. */
+const responseTag = (message) => {
+    const response = message.meta.response;
+
+    if (!response) {
+        return '';
+    }
+
+    return `<span class="tag${response.status >= 400 ? ' status-failed' : ''}">
+        answered ${response.status}${response.overridden ? ' via url' : ''}
+    </span>`;
+};
+
+const renderWebhookItem = (message) => `
+    <li data-id="${escapeHtml(message.id)}" aria-selected="${message.id === state.selectedId}"
+        class="${message.read ? '' : 'unread'}">
+        <div class="list-head">
+            <span class="to request-summary">
+                <span class="method">${escapeHtml(message.meta.method)}</span>
+                <span class="request-path">${escapeHtml(message.meta.path ?? '/')}</span>
+            </span>
+            <time datetime="${escapeHtml(message.createdAt)}">${formatTime(message.createdAt)}</time>
+        </div>
+        <p class="recipient">${escapeHtml(message.to)} &middot; from ${escapeHtml(message.from ?? 'unknown')}</p>
+        <p class="preview">${escapeHtml(message.body) || '<em>empty</em>'}</p>
+        <div class="tags">
+            <span class="tag">${escapeHtml(message.channel)}</span>
+            ${responseTag(message)}
+            <span class="tag status-${escapeHtml(message.status)}">${escapeHtml(message.status)}</span>
+        </div>
+    </li>
+`;
+
+const renderPushItem = (message) => {
+    const headline = pushHeadline(message);
+    const app = appFor(message, state.pushApps ?? []);
+
+    return `
+        <li data-id="${escapeHtml(message.id)}" aria-selected="${message.id === state.selectedId}"
+            class="${message.read ? '' : 'unread'}">
+            <div class="list-head">
+                <span class="to${headline === null ? ' muted' : ''}">${escapeHtml(headline ?? '(data only)')}</span>
+                <time datetime="${escapeHtml(message.createdAt)}">${formatTime(message.createdAt)}</time>
+            </div>
+            <p class="recipient">${escapeHtml(app.name)} &middot; ${escapeHtml(describeTarget(message.to).short)}</p>
+            ${message.body ? `<p class="preview">${escapeHtml(message.body)}</p>` : ''}
+            <div class="tags">
+                <span class="tag">${escapeHtml(message.provider)}</span>
+                <span class="tag">${escapeHtml(message.channel)}</span>
+                <span class="tag status-${escapeHtml(message.status)}">${escapeHtml(message.status)}</span>
+            </div>
+        </li>
+    `;
+};
+
 const renderList = () => {
     const messages = visibleMessages();
 
     el.empty.hidden = messages.length > 0;
 
-    if (messages.length === 0) {
+    // The endpoint list is for an inbox that never received anything, not for a folder that is empty.
+    if (messages.length === 0 && state.messages.length > 0) {
+        el.empty.innerHTML = `<span class="empty-title">${state.search === '' ? 'No messages in this folder.' : 'Nothing matches.'}</span>`;
+    } else if (messages.length === 0) {
         renderEmptyState();
     }
 
-    el.messages.innerHTML = messages.map((message) => `
+    el.messages.innerHTML = messages.map((message) => (isWebhook(message) ? renderWebhookItem(message) : isPush(message) ? renderPushItem(message) : `
         <li data-id="${escapeHtml(message.id)}" aria-selected="${message.id === state.selectedId}"
             class="${message.read ? '' : 'unread'}">
             <div class="list-head">
@@ -346,7 +519,7 @@ const renderList = () => {
                 <span class="tag status-${escapeHtml(message.status)}">${escapeHtml(message.status)}</span>
             </div>
         </li>
-    `).join('');
+    `)).join('');
 };
 
 const formatBytes = (bytes) => (bytes < 1024
@@ -801,13 +974,296 @@ const panels = {
     `,
 };
 
+
+/** The request line with the hook path, which the meta leaves out. msgpit-* parameters are not stored. */
+const requestTarget = (message) => {
+    const [, target] = (message.rawRequest ?? '').split('\n')[0].split(' ');
+
+    return target ?? `${message.meta.path ?? '/'}${message.meta.query ? `?${message.meta.query}` : ''}`;
+};
+
+const maskedNote = (message, action) => {
+    const masked = message.webhook.maskedHeaders;
+
+    return masked.length === 0
+        ? ''
+        : `<p class="form-hint masked-note">${escapeHtml(masked.join(', '))} ${masked.length === 1 ? 'was' : 'were'} stored masked,
+           so ${action}.</p>`;
+};
+
+const nameValueTable = (rows) => `
+    <div class="table-scroll">
+        <table class="headers">
+            <tbody>
+                ${rows.map(([name, value]) => `
+                    <tr>
+                        <td class="header-name">${escapeHtml(name)}</td>
+                        <td class="header-value">${value}</td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    </div>
+`;
+
+/** Form fields, with uploaded files matched to their stored parts in the order they came. */
+const formRows = (message) => {
+    const files = (message.parts ?? []).slice();
+
+    return message.meta.form.map((field) => {
+        if (field.filename === undefined) {
+            return [field.name, escapeHtml(field.value)];
+        }
+
+        const part = files.shift();
+        const filename = escapeHtml(field.filename || 'unnamed');
+        const details = `<span class="attachment-meta">${escapeHtml(field.contentType)} &middot; ${formatBytes(field.size)}</span>`;
+
+        return [field.name, `${part ? `<a href="${partUrl(message, part)}?download=1" download>${filename}</a>` : filename} ${details}`];
+    });
+};
+
+/** A binary body is not in the detail: it would arrive mangled, so it is offered as a file. */
+const binaryBodyNote = (message) => `
+    <p class="muted">Binary body, ${formatBytes(message.meta.size ?? 0)}.
+       <a href="/api/messages/${encodeURIComponent(message.id)}/body" download>Download it</a> to see it byte for byte.</p>
+`;
+
+const requestBody = (message) => {
+    const hook = message.webhook;
+    const multipart = String(message.meta.contentType ?? '').startsWith('multipart/');
+
+    if (hook.binary) {
+        return binaryBodyNote(message);
+    }
+
+    if ((hook.body ?? '') === '') {
+        return '<p class="muted">No body.</p>';
+    }
+
+    // A multipart body is mostly boundaries; the fields above already say what is in it.
+    if (multipart && message.meta.form) {
+        return '<p class="muted">The multipart body as it was sent is under Raw.</p>';
+    }
+
+    return `<pre class="json">${formatJson(hook.body)}</pre>`;
+};
+
+const webhookPanels = {
+    raw: (message) => `
+        <h3>Request as received</h3>
+        ${renderRaw(message.rawRequest ?? '')}
+        ${message.webhook.binary ? binaryBodyNote(message) : ''}
+    `,
+
+    message: (message) => {
+        const hook = message.webhook;
+        const response = message.meta.response ?? {};
+        const params = [...new URLSearchParams(message.meta.query ?? '')];
+        const masked = new Set(hook.maskedHeaders);
+
+        return `
+            <div class="request-line">
+                <span class="method">${escapeHtml(message.meta.method)}</span>
+                <code class="request-target">${escapeHtml(requestTarget(message))}</code>
+                <button type="button" class="ghost" data-copy-curl>Copy as curl</button>
+            </div>
+            ${maskedNote(message, 'the copied command leaves out what was masked: add the real value before running it')}
+            <dl class="fields">
+                <dt>Hook</dt><dd>${escapeHtml(message.to)}</dd>
+                <dt>From</dt><dd>${escapeHtml(message.from ?? '-')}</dd>
+                <dt>Content type</dt><dd>${escapeHtml(message.meta.contentType ?? '-')}</dd>
+                <dt>Size</dt><dd>${formatBytes(message.meta.size ?? 0)}</dd>
+                <dt>msgpit answered</dt><dd>${escapeHtml(response.status ?? '-')}${response.delay > 0 ? ` after ${response.delay} s` : ''}${response.overridden ? ', as the url asked' : ''}</dd>
+                <dt>Captured</dt><dd>${formatDateTime(message.createdAt)}</dd>
+            </dl>
+            ${params.length > 0 ? `<h3>${plural(params.length, 'query parameter')}</h3>${nameValueTable(params.map(([name, value]) => [name, escapeHtml(value)]))}` : ''}
+            <h3>${plural(Object.keys(hook.headers).length, 'header')}</h3>
+            ${nameValueTable(Object.entries(hook.headers).map(([name, value]) => [
+                name,
+                `${escapeHtml(value)}${masked.has(name) ? ' <span class="tag masked">masked</span>' : ''}`,
+            ]))}
+            ${message.meta.form ? `<h3>${plural(message.meta.form.length, 'form field')}</h3>${nameValueTable(formRows(message))}` : ''}
+            <h3>Body</h3>
+            ${requestBody(message)}
+        `;
+    },
+
+    forward: (message) => {
+        const hook = message.webhook;
+        const note = state.forwardNotes[message.id];
+
+        return `
+            <h3>Forward to</h3>
+            ${hook.forwardUrl
+                ? `<p class="forward-target"><code>${escapeHtml(hook.forwardUrl)}</code></p>
+                   <div class="dlr-actions">
+                       <button type="button" class="primary" data-forward>Send again</button>
+                       <button type="button" class="ghost" data-hook-settings="${escapeHtml(message.to)}">Change in hook settings</button>
+                   </div>
+                   ${maskedNote(message, 'sending again leaves them out rather than sending the asterisks')}`
+                : `<div class="notice">
+                       <p>Requests to <code>${escapeHtml(message.to)}</code> stay here. Give the hook a
+                       forward url in its settings, or set <code>${forwardVariable(message.to)}</code> in
+                       msgpit's environment, and every request is passed on to your app as it arrives.</p>
+                       <button type="button" class="primary" data-hook-settings="${escapeHtml(message.to)}">Hook settings</button>
+                   </div>`}
+            ${note?.error ? `<p class="form-error">${escapeHtml(note.error)}</p>` : ''}
+            ${note?.omitted?.length > 0 ? `<p class="form-hint">Sent again without ${escapeHtml(note.omitted.join(', '))}.</p>` : ''}
+            <h3>${message.deliveryReports.length === 0 ? 'Not forwarded yet' : plural(message.deliveryReports.length, 'attempt')}</h3>
+            ${message.deliveryReports.map((report) => `
+                <div class="report">
+                    <div class="report-head">
+                        <span class="tag status-${escapeHtml(report.status)}">${escapeHtml(report.status)}</span>
+                        <span class="url" title="${escapeHtml(report.url)}">${escapeHtml(report.url)}</span>
+                        <span>${report.responseStatus ?? 'no response'} &middot; ${formatTime(report.sentAt)}</span>
+                    </div>
+                    ${report.responseBody ? `<pre>${formatJson(report.responseBody)}</pre>` : ''}
+                </div>
+            `).reverse().join('')}
+        `;
+    },
+
+    signature: (message) => {
+        const signature = message.webhook.signature;
+        const explanation = {
+            valid: 'The signature matches the body and the secret in the hook settings.',
+            invalid: 'The signature does not match. Check the secret, the algorithm, the encoding and the prefix, and whether the body was changed on the way.',
+            missing: `The request carried no ${signature.header} header.`,
+        }[signature.status] ?? '';
+
+        return `
+            <p class="signature-verdict">
+                <span class="tag status-${escapeHtml(signature.status)}">${escapeHtml(signature.status)}</span>
+                ${escapeHtml(explanation)}
+            </p>
+            <dl class="fields">
+                <dt>Header</dt><dd>${escapeHtml(signature.header)}</dd>
+                <dt>Received</dt><dd class="selectable">${escapeHtml(signature.received ?? '-')}</dd>
+                <dt>Expected</dt><dd class="selectable">${escapeHtml(signature.expected ?? '-')}</dd>
+            </dl>
+        `;
+    },
+};
+
+/** The payload against the limit APNs and FCM both enforce, styled like the segment meter. */
+const renderPayloadMeter = (meta) => {
+    const size = meta.payloadSize ?? 0;
+    const limit = meta.payloadLimit ?? 4096;
+    const {ratio, tone} = payloadUsage(size, limit);
+    const remark = {
+        ok: '',
+        warn: ' &middot; close to the limit',
+        over: ' &middot; over the limit: the real provider rejects this',
+    }[tone];
+
+    return `
+        <div class="meter"><span class="meter-part ${tone}">
+            <span class="meter-fill" style="width: ${Math.min(1, ratio) * 100}%"></span>
+        </span></div>
+        <p class="meter-caption${tone === 'ok' ? '' : ` ${tone}`}">
+            ${size} of ${limit} bytes (${Math.round(ratio * 100)}%)${remark}
+        </p>
+    `;
+};
+
+const renderPushTarget = (message) => {
+    const target = describeTarget(message.to);
+
+    if (target.kind !== 'token') {
+        return `<dt>${target.kind === 'topic' ? 'Topic' : 'Condition'}</dt><dd class="selectable">${escapeHtml(target.value)}</dd>`;
+    }
+
+    return `
+        <dt>Device token</dt>
+        <dd class="push-token">
+            <span class="selectable" title="${escapeHtml(target.value)}">${escapeHtml(target.short)}</span>
+            <button type="button" class="ghost small" data-copy-token>Copy</button>
+        </dd>
+    `;
+};
+
+const pushPanels = {
+    message: (message) => `
+        <div class="push-preview">
+            ${renderPhone(message, appFor(message, state.pushApps ?? []))}
+            <div class="push-facts">
+                <h3>Delivery</h3>
+                <dl class="fields">
+                    ${renderPushTarget(message)}
+                    ${pushFacts(message).map(([label, value]) => `
+                        <dt>${escapeHtml(label)}</dt><dd class="selectable">${escapeHtml(value)}</dd>
+                    `).join('')}
+                    <dt>Captured</dt><dd>${formatDateTime(message.createdAt)}</dd>
+                </dl>
+                <h3>Payload size</h3>
+                ${renderPayloadMeter(message.meta)}
+            </div>
+        </div>
+    `,
+
+    data: (message) => {
+        const entries = Object.entries(message.meta.data ?? {});
+
+        if (entries.length === 0) {
+            return '<p class="empty">No data. This push carries only what is shown.</p>';
+        }
+
+        return `
+            <h3>${plural(entries.length, 'data field')}</h3>
+            ${nameValueTable(entries.map(([key, value]) => {
+                const shown = dataValue(value);
+
+                return [key, shown.json ? `<pre class="json">${highlightJson(escapeText(shown.text))}</pre>` : escapeHtml(shown.text)];
+            }))}
+        `;
+    },
+
+    payload: (message) => {
+        const body = pushBody(message.rawRequest);
+
+        return `
+            <h3>Payload as sent</h3>
+            ${body.trim() === '' ? '<p class="muted">No body.</p>' : `<pre class="json">${formatJson(body)}</pre>`}
+        `;
+    },
+};
+
 /** Delivery only makes sense for providers that can call the app back, so e-mail never gets the tab. */
 const isMail = (message) => message.channel === 'email';
+
+const isWebhook = (message) => message.channel === 'webhook';
 
 /** Green when it is fine, amber when it is worth a look, red when it is not. */
 const verdict = (good, acceptable) => (good ? 'ok' : (acceptable ? 'warn' : 'bad'));
 
 const tabsFor = (message) => {
+    // From what the request was to what to do with it. The hook's settings are not a tab: they
+    // belong to the hook, not to this one request.
+    if (isWebhook(message)) {
+        const last = message.deliveryReports.at(-1);
+        const signature = message.webhook.signature;
+
+        return [
+            ['message', 'Request', null],
+            ['raw', 'Raw', null],
+            ['forward', 'Forwarding', message.deliveryReports.length || null, last ? verdict(last.status === 'delivered', false) : null],
+            ...(signature ? [['signature', 'Signature', signature.status, verdict(signature.status === 'valid', signature.status === 'missing')]] : []),
+        ];
+    }
+
+    // What it shows, what it carries for the app, and then the request it arrived in.
+    if (isPush(message)) {
+        return [
+            ['message', 'Preview', null],
+            ['data', 'Data', Object.keys(message.meta.data ?? {}).length || null],
+            ['payload', 'Payload', null],
+            ['raw', 'Raw', null],
+            ...(state.dlrProviders.includes(message.provider) ? [['delivery', 'Delivery', message.deliveryReports.length || null]] : []),
+            ['meta', 'Meta', Object.keys(message.meta).length || null],
+        ];
+    }
+
     const tabs = [
         ['message', isMail(message) ? 'Preview' : 'Message', null],
         ['raw', isMail(message) ? 'Source' : 'Raw', null],
@@ -894,22 +1350,65 @@ const loadAuthentication = async (message) => {
     }
 };
 
+// The lock screen clock ticks only while its message is on screen.
+let lockClockTimer = null;
+
+const stopLockClock = () => {
+    clearInterval(lockClockTimer);
+    lockClockTimer = null;
+};
+
+const startLockClock = () => {
+    lockClockTimer = setInterval(() => {
+        if (document.hidden) {
+            return;
+        }
+
+        const now = new Date();
+
+        el.detail.querySelectorAll('[data-lock-clock]').forEach((node) => {
+            node.textContent = lockClock(now);
+        });
+        el.detail.querySelectorAll('[data-lock-date]').forEach((node) => {
+            node.textContent = lockDate(now);
+        });
+        el.detail.querySelectorAll('[data-relative]').forEach((node) => {
+            node.textContent = relativeTime(node.dataset.relative, now);
+        });
+    }, LOCK_CLOCK_MS);
+};
+
 const renderDetail = (message) => {
     const tabs = tabsFor(message);
+
+    stopLockClock();
 
     // A deep link or a previous message can point at a tab this message does not have.
     if (!tabs.some(([id]) => id === state.tab)) {
         state.tab = 'message';
     }
 
-    const panelsFor = isMail(message) ? {...panels, ...mailPanels} : panels;
-    const title = isMail(message) ? (message.meta.subject || '(no subject)') : message.to;
+    const push = isPush(message);
+    const panelsFor = isMail(message)
+        ? {...panels, ...mailPanels}
+        : (isWebhook(message) ? {...panels, ...webhookPanels} : (push ? {...panels, ...pushPanels} : panels));
+    const title = isMail(message)
+        ? (message.meta.subject || '(no subject)')
+        : (isWebhook(message) ? `${message.meta.method} ${message.meta.path ?? '/'}` : (push ? (pushHeadline(message) ?? '(data only)') : message.to));
+    const source = isMail(message)
+        ? recipientLabel(message)
+        : (isWebhook(message) ? `hook ${message.to}` : (push ? `${appFor(message, state.pushApps ?? []).name} via ${message.provider}` : message.provider));
 
     el.detail.innerHTML = `
         <div class="detail-head">
-            <h2>${escapeHtml(title)}</h2>
+            <div class="detail-title">
+                <h2>${escapeHtml(title)}</h2>
+                ${isWebhook(message) ? `
+                    <button type="button" class="ghost" data-hook-settings="${escapeHtml(message.to)}">Hook settings</button>
+                ` : ''}
+            </div>
             <p class="subtitle">
-                ${isMail(message) ? escapeHtml(recipientLabel(message)) : escapeHtml(message.provider)} &middot;
+                ${escapeHtml(source)} &middot;
                 ${escapeHtml(message.channel)} &middot;
                 ${formatDateTime(message.createdAt)} &middot; ${escapeHtml(message.status)}
             </p>
@@ -933,6 +1432,20 @@ const renderDetail = (message) => {
     `;
 
     keepTabsUsable();
+
+    if (push && state.tab === 'message') {
+        startLockClock();
+    }
+
+    el.detail.querySelector('[data-copy-token]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+
+        await copyText(message.to);
+        button.textContent = 'Copied';
+        setTimeout(() => {
+            button.textContent = 'Copy';
+        }, 1500);
+    });
 
     el.detail.querySelectorAll('[data-tab]').forEach((button) => {
         button.addEventListener('click', () => {
@@ -992,6 +1505,33 @@ const renderDetail = (message) => {
         });
     });
 
+    el.detail.querySelectorAll('[data-hook-settings]').forEach((button) => {
+        button.addEventListener('click', () => openHookSettings(button.dataset.hookSettings));
+    });
+
+    el.detail.querySelector('[data-copy-curl]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+
+        await copyText(message.webhook.curl);
+        button.textContent = 'Copied';
+        setTimeout(() => {
+            button.textContent = 'Copy as curl';
+        }, 1500);
+    });
+
+    el.detail.querySelector('[data-forward]')?.addEventListener('click', async (event) => {
+        event.currentTarget.disabled = true;
+
+        try {
+            const {omittedHeaders} = await api(`/messages/${message.id}/forward`, {method: 'POST'});
+            state.forwardNotes = {...state.forwardNotes, [message.id]: {omitted: omittedHeaders}};
+        } catch (error) {
+            state.forwardNotes = {...state.forwardNotes, [message.id]: {error: error.message}};
+        }
+
+        await openMessage(message.id);
+    });
+
     el.detail.querySelectorAll('[data-dlr]').forEach((button) => {
         button.addEventListener('click', async () => {
             button.disabled = true;
@@ -1042,7 +1582,32 @@ const keepTabsUsable = () => {
     updateFade();
 };
 
+/**
+ * The clipboard API needs a secure context, and Docksal serves plain http by default, so the old
+ * way through a selected textarea is the fallback rather than an error.
+ */
+const copyText = async (text) => {
+    if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+
+        return;
+    }
+
+    const area = document.createElement('textarea');
+
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    // Inside an open dialog, because everything outside a modal one is inert and cannot be selected.
+    (document.querySelector('dialog[open]') ?? document.body).append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+};
+
 const clearDetail = () => {
+    stopLockClock();
     state.selectedId = null;
     writeHash();
     el.detail.innerHTML = '<p class="empty">Select a message to inspect it.</p>';
@@ -1050,19 +1615,38 @@ const clearDetail = () => {
 
 /** Reflects the current selection in the url without adding a history entry per click. */
 const writeHash = () => {
+    // The settings overlay sits above everything else; once it closes, the url is the inbox's again.
+    if (state.settings !== null) {
+        const {tab, hook} = state.settings;
+
+        history.replaceState(null, '', tab === 'hooks' && hook ? `#settings/hooks/${encodeURIComponent(hook)}` : `#settings/${tab}`);
+
+        return;
+    }
+
     if (state.doc !== null) {
         history.replaceState(null, '', `#docs/${state.doc}`);
 
         return;
     }
 
-    history.replaceState(null, '', state.selectedId === null ? ' ' : `#m/${state.selectedId}/${state.tab}`);
+    const {channel, group} = state.filter;
+    const parts = [
+        ...(channel === '' ? [] : ['f', encodeURIComponent(channel), encodeURIComponent(group)]),
+        ...(state.selectedId === null ? [] : ['m', state.selectedId, state.tab]),
+    ];
+
+    history.replaceState(null, '', parts.length === 0 ? ' ' : `#${parts.join('/')}`);
 };
 
 const openMessage = async (id) => {
     state.selectedId = id;
 
     const message = await api(`/messages/${id}`);
+
+    if (isPush(message) && state.pushApps === null) {
+        await loadPushApps();
+    }
 
     renderDetail(message);
 
@@ -1082,52 +1666,132 @@ const openMessage = async (id) => {
 };
 
 const refresh = async () => {
-    const {messages, unread} = await api('/messages');
+    const query = state.search;
+    const [{messages, unread}, matches] = await Promise.all([
+        api('/messages'),
+        query === '' ? null : api(`/messages?q=${encodeURIComponent(query)}`),
+    ]);
+
+    // A newer search may have started while this one was out; its own refresh will fill this in.
+    if (query === state.search) {
+        state.searchIds = matches === null ? null : new Set(matches.messages.map((message) => message.id));
+    }
 
     state.messages = messages;
     state.unread = unread;
-    el.markRead.hidden = unread === 0;
 
     // Only rebuild the list when something changed, so polling does not fight with scrolling.
     const signature = messages.map((message) => `${message.id}:${message.status}:${message.read}`).join(',')
-        + `|${state.filter.provider}|${state.filter.channel}|${state.search}`;
+        + `|${state.filter.channel}|${state.filter.group}|${state.search}`
+        + `|${[...(state.searchIds ?? [])].join(',')}`;
 
     if (signature !== state.signature) {
         state.signature = signature;
         renderList();
         renderSidebar();
+        loadHooks();
     }
 
     renderStats();
 
-    if (state.selectedId && !messages.some((message) => message.id === state.selectedId)) {
+    // Gone, or out of view after a folder or search change. Not while a newer search is still out:
+    // until its server matches arrive the list only knows what the client can match by itself.
+    const visible = visibleMessages();
+    const hidden = query === state.search && !visible.some((message) => message.id === state.selectedId);
+
+    if (state.selectedId && (hidden || !messages.some((message) => message.id === state.selectedId))) {
         clearDetail();
     }
 
     // Open the newest message on first load, so the pane is never pointlessly empty.
-    if (state.selectedId === null && messages.length > 0 && !state.touched) {
+    if (state.selectedId === null && visible.length > 0 && !state.touched) {
         state.touched = true;
-        await openMessage(messages[0].id);
+        await openMessage(visible[0].id);
+    }
+};
+
+/** Hooks with settings but no requests yet exist only on the server, so the sidebar asks it. */
+const loadHooks = async () => {
+    try {
+        const {hooks} = await api('/hooks');
+
+        state.hooks = hooks;
+        renderSidebar();
+
+        if (state.settings?.tab === 'hooks') {
+            const list = el.settings.querySelector('[data-hook-list]');
+
+            if (list) {
+                list.innerHTML = renderHookList(state.hooks, state.settings.hook, state.settings.draft);
+            }
+        }
+    } catch {
+        // The sidebar still lists every hook that received something.
+    }
+};
+
+/**
+ * Names and icons for the push preview, the list and the Push settings tab. A failure leaves the
+ * list empty: every push still shows, under its app id and a lettered icon.
+ */
+const loadPushApps = async () => {
+    try {
+        const {apps} = await api('/push/apps');
+
+        state.pushApps = apps;
+    } catch {
+        state.pushApps = [];
+    }
+};
+
+/** Brings the open Push settings tab up to date without wiping a form that is being filled in. */
+const showPushApps = () => {
+    if (state.settings?.tab !== 'push') {
+        return;
+    }
+
+    const list = el.settings.querySelector('[data-push-app-list]');
+
+    if (list) {
+        list.innerHTML = renderPushAppList(state.pushApps, state.settings.app);
+    } else if (state.pushApps.length > 0) {
+        // The first app turns the empty notice into the list and its form.
+        renderSettingsPage();
     }
 };
 
 const loadProviders = async () => {
-    const {providers, smtp, version} = await api('/providers');
+    const response = await api('/providers');
+    const signature = JSON.stringify(response);
 
-    state.endpoints = {providers, smtp};
+    // Polled every few seconds while the stream is down: re-rendering an unchanged answer would
+    // rebuild an open settings tab under the cursor and take the focus with it.
+    if (signature === state.providersSignature) {
+        return;
+    }
+
+    state.providersSignature = signature;
+
+    const {providers, smtp, hook, version, config} = response;
+
+    state.endpoints = {providers, smtp, hook: hook ?? null};
+
+    if (state.pushApps === null && providers.some((provider) => provider.channels.includes('push'))) {
+        await loadPushApps();
+    }
+    state.config = config ?? null;
+    state.version = version;
+    renderArmed();
     state.dlrProviders = providers.filter((provider) => provider.deliveryReports).map((provider) => provider.id);
 
     // Only a real release gets the v prefix; "dev" and "dev-<sha>" stand on their own.
     el.version.textContent = /^\d/.test(version) ? `v${version}` : version;
 
-    // Providers with no messages yet should still be visible in the sidebar.
-    if (providers.length > 0 && state.messages.length === 0) {
-        el.navProviders.innerHTML = providers.map((provider) => `
-            <li><button type="button" data-filter="provider" data-value="${escapeHtml(provider.id)}"
-                        aria-current="false"><span>${escapeHtml(provider.id)}</span>
-                <span class="count">0</span></button></li>
-        `).join('');
-    }
+    // A channel that can receive shows in the sidebar before anything arrived; webhooks always can.
+    state.availableChannels = [
+        ...new Set([...providers.flatMap((provider) => provider.channels), ...(smtp ? ['email'] : []), 'webhook']),
+    ];
+    renderSidebar();
 };
 
 
@@ -1153,25 +1817,220 @@ const scenarioTable = () => {
     </table></div>`;
 };
 
-const closeDocsMenu = () => {
-    el.navDocs.hidden = true;
-    el.docsToggle.setAttribute('aria-expanded', 'false');
+/** Tells whoever is looking that the next request will fail, so a forgotten one-shot is not a mystery. */
+const renderArmed = () => {
+    const scenario = state.config?.scenario ?? null;
+
+    el.armed.hidden = scenario === null;
+    el.armed.querySelector('.armed-label').textContent = scenario === null ? '' : `Next request fails: ${readableScenario(scenario)}`;
+
+    if (state.settings?.tab === 'sms') {
+        renderSettingsPage();
+    }
 };
 
-const toggleDocsMenu = () => {
-    const opening = el.navDocs.hidden;
+/** Says in the overlay what went wrong, with a way out even when the page itself never rendered. */
+const showSettingsError = (message) => {
+    if (!el.settings.querySelector('.settings-body')) {
+        el.settings.innerHTML = `
+            <div class="settings-head">
+                <div class="settings-title">
+                    <h1>Settings</h1>
+                    <button type="button" class="ghost settings-close" data-close-settings aria-label="Close settings">&#x2715;</button>
+                </div>
+            </div>
+            <div class="settings-body"></div>
+        `;
+    }
 
-    el.navDocs.hidden = !opening;
-    el.docsToggle.setAttribute('aria-expanded', String(opening));
+    const body = el.settings.querySelector('.settings-body');
+    let box = body.querySelector('[data-settings-error]');
+
+    if (!box) {
+        body.insertAdjacentHTML('afterbegin', '<p class="form-error settings-error" role="alert" data-settings-error></p>');
+        box = body.querySelector('[data-settings-error]');
+    }
+
+    box.textContent = message;
 };
 
-const openDoc = async (slug) => {
-    const {markdown} = await api(`/docs/${slug}`);
+const armScenario = async (scenario) => {
+    try {
+        await api('/scenario', {method: 'POST', body: JSON.stringify({scenario})});
+        await loadProviders();
+    } catch (error) {
+        // Disarming from the top bar happens with the overlay closed; the error needs somewhere to go.
+        if (state.settings === null) {
+            await openSettings('sms');
+        }
 
+        showSettingsError(`${scenario === null ? 'Disarming' : 'Arming'} the scenario failed: ${error.message}`);
+    }
+};
+
+/**
+ * The hook in the card: a saved one from the list, the draft being set up, or, for a name that
+ * is neither, the defaults the server would use for it, which then become the draft.
+ */
+const selectedHook = async (name) => {
+    if (name === null || !HOOK_NAME.test(name)) {
+        return null;
+    }
+
+    const known = state.hooks.find((hook) => hook.name === name);
+
+    if (known) {
+        return known;
+    }
+
+    if (state.settings.draft?.name === name) {
+        return state.settings.draft;
+    }
+
+    state.settings.draft = await api(`/hooks/${encodeURIComponent(name)}`);
+
+    return state.settings.draft;
+};
+
+const renderSettingsPage = async () => {
+    const view = state.settings;
+
+    if (view.tab === 'hooks' && view.hook === null && state.hooks.length > 0) {
+        view.hook = state.hooks[0].name;
+    }
+
+    const hook = view.tab === 'hooks' ? await selectedHook(view.hook) : null;
+
+    if (view.tab === 'push') {
+        await loadPushApps();
+
+        if (!state.pushApps.some((app) => app.id === view.app)) {
+            view.app = state.pushApps[0]?.id ?? null;
+        }
+    }
+
+    el.settings.innerHTML = renderSettings({
+        ...view,
+        hooks: state.hooks,
+        selected: view.hook,
+        baseUrl: state.endpoints.hook?.baseUrl,
+        providers: state.endpoints.providers,
+        pushApps: state.pushApps ?? [],
+        scenarios: state.scenarios,
+        armed: state.config?.scenario ?? null,
+        endpoints: {...state.endpoints, config: state.config, version: state.version},
+    });
+
+    const app = (state.pushApps ?? []).find((candidate) => candidate.id === view.app);
+    const appForm = el.settings.querySelector('[data-push-app-form]');
+
+    if (app && appForm) {
+        mountPushAppSettings(appForm, app, {
+            onChange: async (saved) => {
+                el.settings.querySelector('.hook-card-head h2').textContent = saved.name;
+                await loadPushApps();
+                showPushApps();
+                renderList();
+
+                if (state.selectedId !== null) {
+                    await openMessage(state.selectedId);
+                }
+            },
+        });
+    }
+
+    const container = el.settings.querySelector('[data-hook-form]');
+
+    if (hook && container) {
+        mountHookSettings(container, hook, {
+            onChange: async (saved) => {
+                if (state.settings?.draft?.name === saved.name) {
+                    state.settings.draft = null;
+                    el.settings.querySelector('.hook-card-head .form-hint')?.remove();
+                }
+
+                await loadHooks();
+            },
+        });
+    }
+};
+
+/**
+ * An overlay rather than a page, so the inbox behind keeps its selection, filter and scroll, and
+ * live updates keep arriving. A modal dialog brings Esc, focus and an inert page for free.
+ */
+const openSettings = async (tab = 'sms', hook = null) => {
+    const known = settingsTab(tab);
+
+    state.settings = {tab: known, hook, draft: state.settings?.draft ?? null, app: state.settings?.app ?? null};
+    el.settingsToggle.setAttribute('aria-pressed', 'true');
+    writeHash();
+
+    try {
+        await renderSettingsPage();
+    } catch (error) {
+        showSettingsError(`Could not load these settings: ${error.message}`);
+    }
+
+    if (!el.settings.open) {
+        el.settings.showModal();
+    }
+
+    writeHash();
+};
+
+const openHookSettings = (name) => openSettings('hooks', name);
+
+const closeSettings = () => {
+    if (el.settings.open) {
+        el.settings.close();
+    }
+};
+
+// Every way out ends here: Esc, the close button, the backdrop.
+el.settings.addEventListener('close', () => {
+    state.settings = null;
+    el.settingsToggle.setAttribute('aria-pressed', 'false');
+    writeHash();
+    el.settingsToggle.focus();
+});
+
+let lastDoc = null;
+
+/** Markdown, not the rendered page: it is meant to be pasted into a chat, a ticket or a README. */
+const copyPage = async (button) => {
+    try {
+        await copyText(state.docMarkdown ?? '');
+        button.textContent = 'Copied';
+    } catch {
+        button.textContent = 'Copy failed';
+    }
+
+    setTimeout(() => {
+        button.textContent = 'Copy page';
+    }, 2000);
+};
+
+/** An overlay like the settings, so the inbox keeps its place behind it. */
+const openDoc = async (requested) => {
+    const first = el.navDocs.querySelector('[data-doc]')?.dataset.doc;
+    let slug = requested;
+    let page = await api(`/docs/${slug}`).catch(() => null);
+
+    // A link from before the docs moved into a directory per channel lands on the first page.
+    if (page === null && slug !== first) {
+        slug = first;
+        page = await api(`/docs/${slug}`);
+    }
+
+    if (page === null) {
+        return;
+    }
+
+    const {markdown} = page;
+
+    state.docMarkdown = markdown;
     state.doc = slug;
-    closeDocsMenu();
-    el.workspace.classList.add('reading');
-    el.docs.hidden = false;
     el.docs.innerHTML = renderMarkdown(markdown, {scenarios: scenarioTable()});
     el.docs.scrollTop = 0;
 
@@ -1179,24 +2038,38 @@ const openDoc = async (slug) => {
         button.setAttribute('aria-current', String(button.dataset.doc === slug));
     });
 
+    if (!el.reference.open) {
+        el.reference.showModal();
+    }
+
+    el.docsToggle.setAttribute('aria-pressed', 'true');
     writeHash();
 };
 
 const closeDocs = () => {
-    state.doc = null;
-    el.workspace.classList.remove('reading');
-    el.docs.hidden = true;
-    el.navDocs.querySelectorAll('button').forEach((button) => button.setAttribute('aria-current', 'false'));
-    writeHash();
+    if (el.reference.open) {
+        el.reference.close();
+    }
 };
+
+// Every way out ends here: Esc, the close button, the backdrop. The page is remembered for next time.
+el.reference.addEventListener('close', () => {
+    lastDoc = state.doc;
+    state.doc = null;
+    el.docsToggle.setAttribute('aria-pressed', 'false');
+    writeHash();
+    el.docsToggle.focus();
+});
 
 const loadDocs = async () => {
     const [{pages}, {scenarios}] = await Promise.all([api('/docs'), api('/scenarios')]);
 
     state.scenarios = scenarios;
-    el.navDocs.innerHTML = pages.map((page) => `
-        <li role="none">
-            <button type="button" role="menuitem" data-doc="${escapeHtml(page.slug)}" aria-current="false">
+    // Pages arrive in reading order, so a heading goes in wherever the group changes.
+    el.navDocs.innerHTML = pages.map((page, index) => `
+        ${index === 0 || pages[index - 1].group !== page.group ? `<li class="reference-group">${escapeHtml(page.group)}</li>` : ''}
+        <li>
+            <button type="button" data-doc="${escapeHtml(page.slug)}" aria-current="false">
                 ${escapeHtml(page.title)}
             </button>
         </li>
@@ -1339,7 +2212,24 @@ const setConnection = (label, className) => {
 };
 
 document.querySelector('.sidebar').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-filter]');
+    const settings = event.target.closest('[data-hook-settings]');
+
+    if (settings) {
+        openHookSettings(settings.dataset.hookSettings);
+
+        return;
+    }
+
+    const caret = event.target.closest('[data-toggle-channel]');
+
+    if (caret) {
+        toggleCollapsed(caret.dataset.toggleChannel);
+        renderSidebar();
+
+        return;
+    }
+
+    const button = event.target.closest('[data-filter-channel]');
 
     if (!button) {
         return;
@@ -1347,14 +2237,14 @@ document.querySelector('.sidebar').addEventListener('click', (event) => {
 
     closeDocs();
 
-    if (button.dataset.filter === 'all') {
-        state.filter = {provider: '', channel: ''};
-    } else {
-        const type = button.dataset.filter;
-        state.filter = {...state.filter, [type]: state.filter[type] === button.dataset.value ? '' : button.dataset.value};
-    }
+    const {filterChannel: channel, filterGroup: group} = button.dataset;
+    const already = state.filter.channel === channel && state.filter.group === group;
+
+    // A second click on the open folder goes back to everything, as the old filters did.
+    state.filter = already ? {channel: '', group: ''} : {channel, group};
 
     state.signature = '';
+    writeHash();
     refresh();
 });
 
@@ -1364,36 +2254,43 @@ el.brand.addEventListener('click', (event) => {
     closeDocs();
     el.search.value = '';
     state.search = '';
-    state.filter = {provider: '', channel: ''};
+    state.searchIds = null;
+    state.filter = {channel: '', group: ''};
     state.signature = '';
+    writeHash();
     refresh();
 });
 
-el.docsToggle.addEventListener('click', () => toggleDocsMenu());
-
-el.navDocs.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-doc]');
-
-    if (button) {
-        openDoc(button.dataset.doc);
-    }
+el.docsToggle.addEventListener('click', () => {
+    openDoc(lastDoc ?? el.navDocs.querySelector('[data-doc]')?.dataset.doc);
 });
 
-// Anywhere outside the menu closes it, Escape included.
-document.addEventListener('click', (event) => {
-    if (!event.target.closest('.menu')) {
-        closeDocsMenu();
+el.reference.addEventListener('click', (event) => {
+    // The dialog itself is only hit outside its panel, which is the backdrop.
+    if (event.target === el.reference || event.target.closest('[data-close-reference]')) {
+        closeDocs();
+
+        return;
+    }
+
+    const page = event.target.closest('[data-doc]');
+
+    if (page) {
+        openDoc(page.dataset.doc);
+
+        return;
+    }
+
+    const copy = event.target.closest('[data-copy-page]');
+
+    if (copy) {
+        copyPage(copy);
     }
 });
 
 document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') {
         return;
-    }
-
-    if (!el.navDocs.hidden) {
-        closeDocsMenu();
-        el.docsToggle.focus();
     }
 
     if (el.dropzone.classList.contains('failed')) {
@@ -1420,21 +2317,126 @@ el.docs.addEventListener('click', (event) => {
     }
 });
 
+/**
+ * The list narrows on every keystroke with what the client can match; the server's answer, which
+ * also looks in headers and full bodies, follows once typing pauses.
+ */
+let searchTimer = null;
+
 el.search.addEventListener('input', () => {
     state.search = el.search.value.trim();
+    state.searchIds = null;
     state.signature = '';
-    refresh();
+    renderList();
+    renderStats();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refresh, 250);
 });
 
-el.scenario.addEventListener('change', () => api('/scenario', {
-    method: 'POST',
-    body: JSON.stringify({scenario: el.scenario.value || null}),
-}));
+el.settingsToggle.addEventListener('click', () => (state.settings === null ? openSettings() : closeSettings()));
+
+el.armed.addEventListener('click', () => armScenario(null));
+
+/** One choice behind both controls, so the button and the settings tab never disagree. */
+const renderThemeToggle = () => {
+    const choice = storedTheme();
+    const label = THEMES.find((theme) => theme.id === choice).label;
+    const next = THEMES.find((theme) => theme.id === nextTheme(choice)).label;
+
+    el.themeToggle.title = `Theme: ${label}. Click for ${next}`;
+    el.themeToggle.querySelector('.sr-only').textContent = `Theme: ${label}`;
+};
+
+const setTheme = (choice) => {
+    saveTheme(choice);
+    renderThemeToggle();
+
+    if (el.settings.open) {
+        renderSettingsPage();
+    }
+};
+
+el.themeToggle.addEventListener('click', () => setTheme(nextTheme(storedTheme())));
+applyTheme(storedTheme());
+renderThemeToggle();
+followSystem();
+
+el.settings.addEventListener('click', (event) => {
+    // The dialog itself is only hit outside its panel, which is the backdrop.
+    if (event.target === el.settings || event.target.closest('[data-close-settings]')) {
+        closeSettings();
+
+        return;
+    }
+
+    const tab = event.target.closest('[data-settings-tab]');
+
+    if (tab) {
+        openSettings(tab.dataset.settingsTab, state.settings.hook);
+
+        return;
+    }
+
+    const hook = event.target.closest('[data-select-hook]');
+
+    if (hook) {
+        openSettings('hooks', hook.dataset.selectHook);
+
+        return;
+    }
+
+    const app = event.target.closest('[data-select-app]');
+
+    if (app) {
+        state.settings.app = app.dataset.selectApp;
+        renderSettingsPage();
+
+        return;
+    }
+
+    const theme = event.target.closest('[data-set-theme]');
+
+    if (theme) {
+        setTheme(theme.dataset.setTheme);
+
+        return;
+    }
+
+    const scenario = event.target.closest('[data-scenario]');
+
+    if (scenario) {
+        armScenario(scenario.dataset.scenario || null);
+    }
+});
+
+el.settings.addEventListener('submit', async (event) => {
+    const form = event.target.closest('.new-hook');
+
+    if (!form) {
+        return;
+    }
+
+    event.preventDefault();
+
+    const name = form.elements.namedItem('name').value.trim();
+    const error = form.querySelector('.form-error');
+
+    if (!HOOK_NAME.test(name)) {
+        error.textContent = 'A hook name is 1 to 64 letters, digits, "-" or "_".';
+        error.hidden = false;
+
+        return;
+    }
+
+    await openSettings('hooks', name);
+});
 
 el.notify.addEventListener('click', () => notifications.toggle());
 
 el.markRead.addEventListener('click', async () => {
-    await api('/messages/read', {method: 'POST'});
+    const ids = visibleMessages().filter((message) => !message.read).map((message) => message.id);
+
+    await api('/messages/read', {method: 'POST', ...(isNarrowed() ? {body: JSON.stringify({ids})} : {})});
     state.signature = '';
     await refresh();
 });
@@ -1454,8 +2456,17 @@ el.importInput.addEventListener('change', async () => {
 });
 
 el.clear.addEventListener('click', async () => {
-    await api('/messages', {method: 'DELETE'});
-    clearDetail();
+    const ids = visibleMessages().map((message) => message.id);
+
+    if (isNarrowed()) {
+        await api('/messages', {method: 'DELETE', body: JSON.stringify({ids})});
+    } else {
+        await api('/messages', {method: 'DELETE'});
+    }
+
+    if (!isNarrowed() || ids.includes(state.selectedId)) {
+        clearDetail();
+    }
     state.signature = '';
     await refresh();
 });
@@ -1638,20 +2649,40 @@ window.addEventListener('drop', async (event) => {
 
 // SSE is the live path; polling only takes over while the stream is down.
 let fallbackTimer = null;
-let lastSeq = 0;
 
+/*
+ * A fresh stream starts at the newest event, and the browser resumes a dropped one from its
+ * Last-Event-ID by itself. Replaying history instead refreshed the list once per event ever stored.
+ */
 const connect = () => {
-    const stream = new EventSource(`/api/stream?seq=${lastSeq}`);
+    const stream = new EventSource('/api/stream');
 
     stream.onopen = () => {
         clearInterval(fallbackTimer);
         fallbackTimer = null;
         setConnection('Live', 'live');
+
+        // Covers whatever arrived between loading the list and the stream picking up.
+        refresh();
     };
 
     stream.onmessage = (event) => {
         const payload = JSON.parse(event.data);
-        lastSeq = payload.seq;
+
+        // Sent only with MSGPIT_RELOAD=1, when a UI file was saved; the hash brings the view back.
+        if (payload.type === 'reload') {
+            location.reload();
+
+            return;
+        }
+
+        // Armed, disarmed or used up by a request that failed on purpose and stored nothing.
+        if (payload.type === 'scenario') {
+            loadProviders();
+
+            return;
+        }
+
         state.signature = '';
         refresh();
 
@@ -1659,8 +2690,18 @@ const connect = () => {
             notifications.queueMessage(payload.message);
         }
 
-        // A status change on the open message should update the pane, not just the list.
-        if ((payload.type === 'status' || payload.type === 'read') && payload.message?.id === state.selectedId) {
+        // A new push may come from an app nobody has seen yet, or bump a count in the settings.
+        if (payload.type === 'message' && (payload.message?.channel === 'push' || state.settings?.tab === 'push')) {
+            loadPushApps().then(() => {
+                showPushApps();
+                state.signature = '';
+                refresh();
+            });
+        }
+
+        // A status change on the open message should update the pane, not just the list. A read
+        // does not: the pane never shows it, and opening the message is what caused it.
+        if (payload.type === 'status' && payload.message?.id === state.selectedId) {
             openMessage(state.selectedId);
         }
     };
@@ -1668,7 +2709,10 @@ const connect = () => {
     // EventSource reconnects by itself; polling bridges the gap.
     stream.onerror = () => {
         setConnection('Polling', 'polling');
-        fallbackTimer ??= setInterval(refresh, FALLBACK_POLL_MS);
+        fallbackTimer ??= setInterval(() => {
+            refresh();
+            loadProviders();
+        }, FALLBACK_POLL_MS);
     };
 };
 
@@ -1680,6 +2724,8 @@ notifications.render();
 // Land back on whatever the url pointed at: a reference page, or a message and its tab.
 if (opened.doc !== null) {
     await openDoc(opened.doc);
+} else if (opened.settings !== null) {
+    await openSettings(opened.settings.tab, opened.settings.hook);
 } else if (opened.message !== null) {
     if (state.messages.some((message) => message.id === opened.message)) {
         await openMessage(opened.message);

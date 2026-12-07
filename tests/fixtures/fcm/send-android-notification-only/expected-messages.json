@@ -1,0 +1,12 @@
+[
+    {
+        "body": "Ada booked yoga at 18:00",
+        "meta": {
+            "title": "New booking",
+            "body": "Ada booked yoga at 18:00",
+            "silent": false,
+            "pushType": "alert",
+            "ttl": "86400s"
+        }
+    }
+]

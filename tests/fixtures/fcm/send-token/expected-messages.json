@@ -1,0 +1,28 @@
+[
+    {
+        "provider": "fcm",
+        "channel": "push",
+        "from": "solvidi-prod-1a2b",
+        "to": "fcm-device-token:APA91bHun4MxP5egoKMwt2KZFBaFUH",
+        "body": "Ada booked yoga at 18:00",
+        "providerRef": "@match:#^projects/solvidi-prod-1a2b/messages/0:\\d+%[0-9a-f]{16}$#",
+        "status": "accepted",
+        "encoding": null,
+        "segments": null,
+        "meta": {
+            "app": "solvidi-prod-1a2b",
+            "title": "New booking",
+            "body": "Ada booked yoga at 18:00",
+            "silent": false,
+            "image": "https://example.com/yoga.png",
+            "data": {
+                "bookingId": "42"
+            },
+            "priority": "HIGH",
+            "pushType": "alert",
+            "collapseKey": "bookings",
+            "ttl": "3600s",
+            "payloadLimit": 4096
+        }
+    }
+]

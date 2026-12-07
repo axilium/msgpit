@@ -1,0 +1,17 @@
+{
+    "method": "POST",
+    "path": "/fcm/v1/projects/solvidi-prod-1a2b/messages:send",
+    "headers": {
+        "authorization": "Bearer ya29.test-access-token",
+        "content-type": "application/json; charset=UTF-8"
+    },
+    "body": {
+        "message": {
+            "topic": "news",
+            "notification": {
+                "title": "Schedule changed",
+                "body": "Friday classes start an hour later"
+            }
+        }
+    }
+}

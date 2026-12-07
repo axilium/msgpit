@@ -1,0 +1,20 @@
+{
+    "status": 400,
+    "body": {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "message": "Invalid JSON payload received. Unknown name \"to\": Cannot find field.",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.BadRequest",
+                    "fieldViolations": [
+                        {
+                            "description": "Invalid JSON payload received. Unknown name \"to\": Cannot find field."
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+}

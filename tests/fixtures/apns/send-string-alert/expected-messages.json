@@ -1,0 +1,12 @@
+[
+    {
+        "body": "Your class starts in 15 minutes",
+        "providerRef": "@uuid",
+        "meta": {
+            "title": "",
+            "body": "Your class starts in 15 minutes",
+            "sound": "alarm.caf",
+            "data": []
+        }
+    }
+]

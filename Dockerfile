@@ -16,7 +16,9 @@ WORKDIR /app
 RUN apk add --no-cache su-exec
 
 # The source is mounted over /app during development, so a stale opcache entry is pure confusion.
-RUN printf 'opcache.revalidate_freq=0\n' > /usr/local/etc/php/conf.d/msgpit.ini
+# PHP must not parse request bodies itself: a multipart webhook would then arrive with an empty
+# php://input, and the raw body is what msgpit stores.
+RUN printf 'opcache.revalidate_freq=0\nenable_post_data_reading=0\n' > /usr/local/etc/php/conf.d/msgpit.ini
 
 # No vendor/ at runtime: index.php registers its own autoloader. docs/ ships too, because the
 # UI serves the reference pages from it.

@@ -1,0 +1,11 @@
+[
+    {
+        "body": "BOOKING_BODY",
+        "meta": {
+            "title": "BOOKING_TITLE",
+            "body": "BOOKING_BODY",
+            "localized": true,
+            "silent": false
+        }
+    }
+]

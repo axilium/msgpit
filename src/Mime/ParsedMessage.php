@@ -60,6 +60,9 @@ final readonly class ParsedMessage
 
         $stripped = preg_replace('/<(script|style)\b[^>]*>.*?<\/\1>/is', ' ', $html) ?? $html;
 
+        // Mail html often has no whitespace between blocks; strip_tags would glue "Jan" to "Fijn".
+        $stripped = preg_replace('/<(?:br|\/?(?:p|div|h[1-6]|li|ul|ol|tr|td|th|table|blockquote|section|article|header|footer))\b[^>]*>/i', ' ', $stripped) ?? $stripped;
+
         return trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($stripped))));
     }
 

@@ -212,6 +212,29 @@ final class StorageTest extends TestCase
         self::assertSame(0, $this->storage->unreadCount());
     }
 
+    public function testMarkAllReadWithIdsLeavesTheRestUnread(): void
+    {
+        $first = $this->message('+31611111111');
+        $this->storage->store([$first, $this->message('+31622222222')], $this->raw());
+
+        self::assertSame(1, $this->storage->markAllRead([$first->id]));
+        self::assertSame(1, $this->storage->unreadCount());
+        self::assertNotNull($this->storage->find($first->id)?->readAt);
+        self::assertSame(0, $this->storage->markAllRead([]));
+    }
+
+    public function testTheEventsTableKeepsOnlyARecentWindow(): void
+    {
+        for ($i = 0; $i < 1100; $i++) {
+            $this->storage->setScenario(null);
+        }
+
+        $latest = $this->storage->latestSeq();
+
+        // The oldest event left is the first of the last thousand.
+        self::assertSame($latest - 999, $this->storage->eventsSince(0)[0]['seq']);
+    }
+
     public function testMarkAllReadOnAnEmptyInboxEmitsNothing(): void
     {
         $seq = $this->storage->latestSeq();

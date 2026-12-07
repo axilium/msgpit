@@ -21,6 +21,11 @@ a realistic provider response comes back, and everything shows up in a web UI.
   inline images and all, with attachments to download.
 - Html is checked against what email clients actually support, links are checked on request, and
   mail is scored with SpamAssassin when you point msgpit at one.
+- **Push too.** FCM and APNs requests are caught and shown on an iPhone lock screen, the way the
+  recipient would see them, with the payload size against the 4 KB limit.
+- **Webhooks too.** Anything sent to `/hook/<name>` is stored and shown, with a configurable answer,
+  forwarding to your app, a signature check and a curl command to send it again. Like
+  webhook.site, but local.
 - New messages appear instantly over SSE, no refresh. The unread count is in the tab title, and
   over https a desktop notification can announce one while you are working elsewhere.
 
@@ -63,15 +68,27 @@ try a development build in one project, set `MSGPIT_IMAGE=ghcr.io/axilium/msgpit
 ## Documentation
 
 The reference documentation lives in [`docs/`](docs/) and is served inside the application under
-**Reference** in the sidebar, so it is there while you are testing:
+**Reference** in the top bar, so it is there while you are testing. One directory per channel:
 
-- [Why msgpit exists](docs/01-why.md), and the design decisions behind it
-- [Getting started](docs/02-getting-started.md)
-- [Failure scenarios](docs/03-scenarios.md), including the magic recipient numbers
-- [Encoding and segments](docs/04-segments.md)
-- [Providers](docs/05-providers.md)
-- [HTTP API](docs/06-api.md)
-- [Email](docs/07-email.md)
+- General: [Why msgpit exists](docs/01-general/01-why.md), [Getting started](docs/01-general/02-getting-started.md),
+  [Connecting your app](docs/01-general/03-connecting.md),
+  [Failure scenarios](docs/01-general/04-scenarios.md), [HTTP API](docs/01-general/05-api.md)
+- SMS: [Providers](docs/02-sms/01-providers.md), [Encoding and segments](docs/02-sms/02-segments.md)
+- Email: [Email](docs/03-email/01-email.md), [Mail deliverability](docs/03-email/02-deliverability.md)
+- Push: [Push](docs/04-push/01-push.md), [Providers](docs/04-push/02-providers.md)
+- Webhooks: [Webhooks](docs/05-webhooks/01-webhooks.md)
+
+## Providers
+
+| Provider | Channel | Base URL |
+|---|---|---|
+| Spryng (API v2) | SMS | `http://msgpit:8080/spryng/v2` |
+| MessageBird (REST API) | SMS | `http://msgpit:8080/messagebird` |
+| Firebase Cloud Messaging (HTTP v1) | Push | `http://msgpit:8080/fcm` |
+| Apple Push Notification service | Push | `http://msgpit:8080/apns` |
+
+What each one emulates, and what its SDK needs to accept a different base URL, is in
+[SMS providers](docs/02-sms/01-providers.md) and [Push providers](docs/04-push/02-providers.md).
 
 ## HTTP API
 
@@ -80,12 +97,16 @@ a message was sent, then clear.
 
 | Route | Purpose |
 |---|---|
-| `GET /api/messages?provider=&channel=&to=&since=` | List messages, newest first |
+| `GET /api/messages?provider=&channel=&to=&q=&since=` | List messages, newest first; `q` searches headers and bodies |
 | `GET /api/messages/{id}` | One message with its raw request and delivery reports |
-| `DELETE /api/messages` | Clear all |
+| `DELETE /api/messages` | Clear all, or `{"ids":[...]}` only those |
+| `POST /api/messages/read` | Mark all read, or `{"ids":[...]}` only those |
 | `POST /api/messages/import` | Import a raw `.eml` (body is the file) |
 | `POST /api/messages/{id}/authentication` | Rebuild the report with the SPF, DKIM, DMARC, rDNS and blocklist checks |
 | `POST /api/messages/{id}/dlr` | `{"status":"delivered"}` sends a delivery report |
+| `POST /api/messages/{id}/forward` | Forward a captured webhook to its hook's forward url again |
+| `GET /api/messages/{id}/body` | Download the body of a captured webhook as it arrived |
+| `GET /api/hooks`, `GET/PUT/DELETE /api/hooks/{name}` | Webhook settings: answer, forwarding, signature |
 | `POST /api/scenario` | `{"scenario":"ServerError"}` fails the next provider request |
 | `GET /api/providers` | Enabled providers and their capabilities |
 | `GET /api/stream` | SSE stream of new messages and status changes |
@@ -105,11 +126,11 @@ Two ways, both provider-agnostic.
 **Magic recipients.** Send to `+31600000001` and up and the provider's own error response comes
 back instead. The current list is in the app under Reference, and at `GET /api/scenarios`.
 
-**One-shot toggle.** Pick a scenario in the UI, or `POST /api/scenario`. The next provider
+**One-shot toggle.** Pick a scenario on the Settings page, or `POST /api/scenario`. The next provider
 request fails and the toggle clears itself.
 
 Nothing is stored when a scenario fires: as far as your app is concerned the request never landed.
-See [Failure scenarios](docs/03-scenarios.md).
+See [Failure scenarios](docs/01-general/04-scenarios.md).
 
 ## Configuration
 
@@ -121,6 +142,7 @@ See [Failure scenarios](docs/03-scenarios.md).
 | `MSGPIT_<PROVIDER>_DLR_URL` | - | Delivery-report callback, e.g. `http://web/sms-status.php` |
 | `MSGPIT_<PROVIDER>_DLR_HEADER` | - | Header name to authenticate that callback |
 | `MSGPIT_<PROVIDER>_DLR_SECRET` | - | Its value. Set both or neither |
+| `MSGPIT_HOOK_<NAME>_FORWARD` | - | Forward url for a webhook, e.g. `http://web/webhooks/mollie` |
 
 Data lives in SQLite at `MSGPIT_DB`. Losing it on a container reset is fine and expected.
 

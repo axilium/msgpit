@@ -1,0 +1,5 @@
+{
+    "method": "GET",
+    "path": "/messagebird/balance",
+    "headers": {"authorization": "Bearer msgpit-fixture-access-key"}
+}

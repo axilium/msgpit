@@ -16,7 +16,43 @@ final readonly class Stream
     private const POLL_INTERVAL_US = 250_000;
     private const KEEPALIVE_SECONDS = 20;
 
-    public function __construct(private Storage $storage) {}
+    /** @param list<string> $watched Directories whose changes reload the page; empty outside development. */
+    public function __construct(
+        private Storage $storage,
+        private array $watched = [],
+    ) {}
+
+    /** Changes whenever a file in a watched directory is added, removed or saved. */
+    public function fingerprint(): string
+    {
+        clearstatcache();
+        $stamps = [];
+
+        foreach ($this->watched as $directory) {
+            // One level down too: the docs live in a directory per channel.
+            foreach ([...glob($directory . '/*') ?: [], ...glob($directory . '/*/*') ?: []] as $file) {
+                $stamps[] = $file . ':' . (int) @filemtime($file);
+            }
+        }
+
+        return md5(implode("\n", $stamps));
+    }
+
+    /**
+     * Where a connection picks up. A reconnect resumes after the last event it saw; a fresh one
+     * starts at the present, because the page has just loaded the list and replaying history would
+     * refresh it once per event and announce old messages as new.
+     */
+    public function startSeq(Request $request): int
+    {
+        $resume = $request->header('Last-Event-ID') ?? $request->query['seq'] ?? null;
+
+        if ($resume !== null && ctype_digit($resume)) {
+            return (int) $resume;
+        }
+
+        return $this->storage->latestSeq();
+    }
 
     public function send(Request $request): void
     {
@@ -28,8 +64,15 @@ final readonly class Stream
             ob_end_flush();
         }
 
-        $seq = (int) ($request->query['seq'] ?? 0);
+        $seq = $this->startSeq($request);
+
+        // An id without data moves the browser's Last-Event-ID, so even a quiet stream resumes in place.
+        echo 'id: ', $seq, "\n\n";
+        flush();
+
         $lastKeepalive = time();
+        $fingerprint = $this->watched === [] ? '' : $this->fingerprint();
+        $lastLook = time();
 
         // The client reconnects on its own, so a bounded lifetime keeps workers from leaking.
         $deadline = time() + 3600;
@@ -46,6 +89,16 @@ final readonly class Stream
                 echo 'id: ', $seq, "\n";
                 echo 'data: ', json_encode($payload, JSON_THROW_ON_ERROR), "\n\n";
                 $lastKeepalive = time();
+            }
+
+            // Once a second is plenty for a person saving a file, and costs a stat per file.
+            if ($this->watched !== [] && time() > $lastLook) {
+                $lastLook = time();
+
+                if ($this->fingerprint() !== $fingerprint) {
+                    $fingerprint = $this->fingerprint();
+                    echo 'data: {"type":"reload"}', "\n\n";
+                }
             }
 
             if (time() - $lastKeepalive >= self::KEEPALIVE_SECONDS) {

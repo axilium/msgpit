@@ -1,0 +1,10 @@
+{
+    "status": 400,
+    "body": {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "message": "Invalid value at 'message.data[0].value' (TYPE_STRING), 42"
+        }
+    }
+}

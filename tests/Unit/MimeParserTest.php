@@ -42,6 +42,13 @@ final class MimeParserTest extends TestCase
         self::assertStringContainsString('Je account is geactiveerd.', $message->preview());
     }
 
+    public function testThePreviewKeepsBlocksApart(): void
+    {
+        $message = Parser::parse("Content-Type: text/html\r\n\r\n<h1>Welkom, Jan</h1><p>Fijn.</p><table><tr><td>Abonnement</td><td>&euro; 49</td></tr></table>Een<br>regel");
+
+        self::assertSame('Welkom, Jan Fijn. Abonnement € 49 Een regel', $message->preview());
+    }
+
     public function testAlternativePrefersTheTextPart(): void
     {
         $message = $this->parse('alternative.eml');

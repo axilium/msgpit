@@ -1,0 +1,9 @@
+{
+    "status": 410,
+    "headers": {
+        "apns-id": "@uuid"
+    },
+    "body": {
+        "reason": "Unregistered"
+    }
+}

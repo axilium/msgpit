@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Msgpit\Http;
 
-/** A callback msgpit sends back to the app. The only outbound HTTP it ever makes. */
+/** A request msgpit sends to the app: a delivery report, or a webhook it forwards. */
 final readonly class OutgoingRequest
 {
     /** @param array<string, string> $headers */

@@ -183,7 +183,7 @@ final class Parser
     }
 
     /** Reads boundary=..., charset=..., filename=..., quoted or bare. */
-    private static function parameter(string $header, string $name): ?string
+    public static function parameter(string $header, string $name): ?string
     {
         $pattern = '/;[ \t]*' . preg_quote($name, '/') . '\*?[ \t]*=[ \t]*(?:"([^"]*)"|([^;\s]+))/i';
 

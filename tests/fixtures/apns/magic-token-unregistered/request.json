@@ -1,0 +1,15 @@
+{
+    "method": "POST",
+    "path": "/apns/3/device/31600000001",
+    "headers": {
+        "authorization": "bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.c2lnbmF0dXJl",
+        "apns-topic": "com.solvidi.app",
+        "apns-push-type": "alert",
+        "content-type": "application/json"
+    },
+    "body": {
+        "aps": {
+            "alert": "Hi"
+        }
+    }
+}

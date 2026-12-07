@@ -1,0 +1,4 @@
+{
+    "status": 200,
+    "body": {"payment": "prepaid", "type": "euros", "amount": 103}
+}

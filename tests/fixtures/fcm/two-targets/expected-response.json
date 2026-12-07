@@ -1,0 +1,16 @@
+{
+    "status": 400,
+    "body": {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "message": "Invalid value at 'message' (oneof), oneof field 'target' is already set. Cannot set 'topic'",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                    "errorCode": "INVALID_ARGUMENT"
+                }
+            ]
+        }
+    }
+}

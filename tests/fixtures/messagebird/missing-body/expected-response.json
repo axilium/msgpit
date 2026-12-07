@@ -1,0 +1,4 @@
+{
+    "status": 422,
+    "body": {"errors": [{"code": 9, "description": "body is required", "parameter": "body"}]}
+}

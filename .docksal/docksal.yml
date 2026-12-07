@@ -27,6 +27,8 @@ services:
     environment:
       - MSGPIT_DB=/data/msgpit.sqlite
       - MSGPIT_VERSION=dev
+      # Reloads open tabs when a file in public/ui or docs is saved. Never set in a consuming project.
+      - MSGPIT_RELOAD=1
       - MSGPIT_PROVIDERS
       - MSGPIT_MAX_MESSAGES
       # Delivery-report callback per provider. Set in .docksal/docksal-local.env.

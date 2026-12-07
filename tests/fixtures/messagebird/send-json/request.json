@@ -1,0 +1,13 @@
+{
+    "method": "POST",
+    "path": "/messagebird/messages",
+    "headers": {"authorization": "AccessKey msgpit-fixture-access-key", "content-type": "application/json"},
+    "body": {
+        "direction": "mt", "type": "sms", "datacoding": "plain", "mclass": 1, "typeDetails": [], "validity": null, "gateway": null, "scheduledDatetime": null,
+        "originator": "Acme",
+        "recipients": [31612345678],
+        "body": "Your code is 123456",
+        "reference": "booking-4821",
+        "reportUrl": "http://web/sms-status.php"
+    }
+}

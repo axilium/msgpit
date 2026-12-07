@@ -1,0 +1,4 @@
+{
+    "status": 500,
+    "body": {"errors": [{"code": 99, "description": "Internal error", "parameter": null}]}
+}

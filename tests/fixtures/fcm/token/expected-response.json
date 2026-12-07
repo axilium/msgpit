@@ -1,0 +1,8 @@
+{
+    "status": 200,
+    "body": {
+        "access_token": "@match:/^ya29\\.msgpit-[0-9a-f]{48}$/",
+        "expires_in": 3599,
+        "token_type": "Bearer"
+    }
+}
