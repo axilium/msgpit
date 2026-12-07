@@ -1599,7 +1599,8 @@ const copyText = async (text) => {
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
-    document.body.append(area);
+    // Inside an open dialog, because everything outside a modal one is inert and cannot be selected.
+    (document.querySelector('dialog[open]') ?? document.body).append(area);
     area.select();
     document.execCommand('copy');
     area.remove();
@@ -1996,6 +1997,20 @@ el.settings.addEventListener('close', () => {
 
 let lastDoc = null;
 
+/** Markdown, not the rendered page: it is meant to be pasted into a chat, a ticket or a README. */
+const copyPage = async (button) => {
+    try {
+        await copyText(state.docMarkdown ?? '');
+        button.textContent = 'Copied';
+    } catch {
+        button.textContent = 'Copy failed';
+    }
+
+    setTimeout(() => {
+        button.textContent = 'Copy page';
+    }, 2000);
+};
+
 /** An overlay like the settings, so the inbox keeps its place behind it. */
 const openDoc = async (requested) => {
     const first = el.navDocs.querySelector('[data-doc]')?.dataset.doc;
@@ -2014,6 +2029,7 @@ const openDoc = async (requested) => {
 
     const {markdown} = page;
 
+    state.docMarkdown = markdown;
     state.doc = slug;
     el.docs.innerHTML = renderMarkdown(markdown, {scenarios: scenarioTable()});
     el.docs.scrollTop = 0;
@@ -2261,6 +2277,14 @@ el.reference.addEventListener('click', (event) => {
 
     if (page) {
         openDoc(page.dataset.doc);
+
+        return;
+    }
+
+    const copy = event.target.closest('[data-copy-page]');
+
+    if (copy) {
+        copyPage(copy);
     }
 });
 

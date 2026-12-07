@@ -1989,6 +1989,11 @@ pre {
     letter-spacing: -0.01em;
 }
 
+.reference-copy {
+    margin-left: auto;
+    margin-right: 8px;
+}
+
 .settings-close {
     padding: 3px 9px;
     border-color: transparent;
