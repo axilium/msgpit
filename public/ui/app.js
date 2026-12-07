@@ -1247,7 +1247,8 @@ const tabsFor = (message) => {
         return [
             ['message', 'Request', null],
             ['raw', 'Raw', null],
-            ['forward', 'Forwarding', message.deliveryReports.length || null, last ? verdict(last.status === 'delivered', false) : null],
+            // Whether it is switched on, coloured by how the last attempt went; the attempts are in the tab.
+            ['forward', 'Forwarding', message.webhook.forwardUrl ? 'on' : 'off', message.webhook.forwardUrl ? verdict(!last || last.status === 'delivered', false) : null],
             ...(signature ? [['signature', 'Signature', signature.status, verdict(signature.status === 'valid', signature.status === 'missing')]] : []),
         ];
     }
