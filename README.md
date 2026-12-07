@@ -71,7 +71,8 @@ The reference documentation lives in [`docs/`](docs/) and is served inside the a
 **Reference** in the top bar, so it is there while you are testing. One directory per channel:
 
 - General: [Why msgpit exists](docs/01-general/01-why.md), [Getting started](docs/01-general/02-getting-started.md),
-  [Failure scenarios](docs/01-general/03-scenarios.md), [HTTP API](docs/01-general/04-api.md)
+  [Connecting your app](docs/01-general/03-connecting.md),
+  [Failure scenarios](docs/01-general/04-scenarios.md), [HTTP API](docs/01-general/05-api.md)
 - SMS: [Providers](docs/02-sms/01-providers.md), [Encoding and segments](docs/02-sms/02-segments.md)
 - Email: [Email](docs/03-email/01-email.md), [Mail deliverability](docs/03-email/02-deliverability.md)
 - Push: [Push](docs/04-push/01-push.md), [Providers](docs/04-push/02-providers.md)
@@ -129,7 +130,7 @@ back instead. The current list is in the app under Reference, and at `GET /api/s
 request fails and the toggle clears itself.
 
 Nothing is stored when a scenario fires: as far as your app is concerned the request never landed.
-See [Failure scenarios](docs/01-general/03-scenarios.md).
+See [Failure scenarios](docs/01-general/04-scenarios.md).
 
 ## Configuration
 

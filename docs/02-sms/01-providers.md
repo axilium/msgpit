@@ -13,14 +13,61 @@ Which providers are enabled in your instance, and what each supports, is visible
 We emulate **API v2**. Not v1: it used a different envelope and wanted numbers *without* a leading
 plus, so pointing a v1 client at this will not work.
 
-**Base URL**
+### Connecting your application
 
-```
-http://msgpit:8080/spryng/v2
+Set the base URL in your development environment only, usually as `SPRYNG_BASE_URL`:
+
+```dotenv
+SPRYNG_BASE_URL=http://msgpit:8080/spryng/v2
+SPRYNG_API_KEY=anything
 ```
 
-The official PHP SDK accepts a base URL with a path and does not validate the host or scheme, so
-this is a drop-in with no patching.
+The key can be anything. msgpit checks that an `X-Api-Key` header is present and not empty, never
+what is in it. How to read these from your config is under
+[Pointing your application at it](#docs/general/getting-started).
+
+**With the PHP client** `axilium/spryng-v2-api`, the constructor falls back to `SPRYNG_BASE_URL`
+when you pass no `baseUrl`, so setting the variable is enough. To set it in code instead:
+
+```php
+$client = new SpryngClient(
+    apiKey: $apiKey,
+    accountReference: 'SPNL0000000',
+    baseUrl: getenv('SPRYNG_BASE_URL') ?: SpryngClient::BASE_URL,
+);
+```
+
+The client appends paths to the base URL as given, so the `/v2` path and plain http both work.
+
+**With a plain HTTP client**, post JSON to `${SPRYNG_BASE_URL}/messages`:
+
+```php
+$response = $httpClient->request('POST', $_ENV['SPRYNG_BASE_URL'] . '/messages', [
+    'headers' => ['X-Api-Key' => $_ENV['SPRYNG_API_KEY']],
+    'json' => [
+        'accountReference' => 'SPNL0000000',
+        'channel' => 'SMS',
+        'from' => 'Acme',
+        'body' => ['text' => 'Your code is 123456'],
+        'recipients' => [['msisdn' => '+31612345678']],
+    ],
+]);
+```
+
+**Delivery reports** go to the url in `MSGPIT_SPRYNG_DLR_URL`, set on the msgpit service, for
+example `http://web/sms-status.php`. Open a message in the UI, go to the **Delivery** tab and press
+**Mark delivered** or **Mark failed**. The response of your endpoint is shown below the buttons.
+
+**Verify** from any container in the project:
+
+```bash
+curl -X POST http://msgpit:8080/spryng/v2/messages -H 'X-Api-Key: anything' -H 'Content-Type: application/json' -d '{"accountReference":"SPNL0000000","channel":"SMS","from":"Acme","body":{"text":"Hello"},"recipients":[{"msisdn":"+31612345678"}]}'
+```
+
+You should get a `202` with a `requestId` and one id in `messageIds`, and the message appears in
+the UI under SMS, Acme.
+
+### API details
 
 **Authentication** is `X-Api-Key`, not a bearer token. Some pages of the Spryng documentation
 write the header as `Api-Key` without the prefix; msgpit accepts both. Most GET endpoints also
@@ -86,26 +133,69 @@ Full API notes, including the casing inconsistencies worth knowing about, are in
 We emulate the **legacy REST API** at `rest.messagebird.com`, the one the official PHP SDK
 (`messagebird/php-rest-api`) talks to. Not the newer Bird platform API.
 
-**Base URL**
+### Connecting your application
 
+The base URL is `http://msgpit:8080/messagebird`, with no version in the path. A client that posts
+to a configured url sends to the messages endpoint, so that is what goes in your development
+environment:
+
+```dotenv
+SMS_GATEWAY=http://msgpit:8080/messagebird/messages
+MESSAGEBIRD_ACCESS_KEY=anything
 ```
-http://msgpit:8080/messagebird
-```
 
-A client that posts to a configured url sends to `http://msgpit:8080/messagebird/messages`.
+The key can be anything. msgpit checks that the header is `Authorization: AccessKey <key>` with a
+non-empty key, never what the key is. A `Bearer` token gets the real 401.
 
-The official PHP SDK hardcodes `https://rest.messagebird.com` and has no setting for it. Its
-constructor does accept an `HttpClient` as second argument, and that one takes the endpoint, so
-pass your own:
+**With a plain HTTP client**, post form data to the url from the environment. With Symfony
+HttpClient:
 
 ```php
-$client = new \MessageBird\Client($accessKey, new \MessageBird\Common\HttpClient('http://msgpit:8080/messagebird'));
+$response = $httpClient->request('POST', $_ENV['SMS_GATEWAY'], [
+    'headers' => ['Authorization' => 'AccessKey ' . $_ENV['MESSAGEBIRD_ACCESS_KEY']],
+    'body' => [
+        'originator' => 'Acme',
+        'body' => 'Your code is 123456',
+        'recipients' => '31612345678',
+        'reference' => 'booking-4821',
+    ],
+]);
 ```
 
-A base URL with a path and plain http both work that way.
+**With the PHP SDK** `messagebird/php-rest-api` 1.x, there is no base URL setting:
+`Client::ENDPOINT` is hardcoded to `https://rest.messagebird.com`. The constructor takes a
+`Common\HttpClient` as second argument, and that one takes the endpoint. Pass it only when a
+variable is set, so production keeps the default:
 
-**Authentication** is `Authorization: AccessKey <key>`. msgpit checks that the header has that
-shape and never looks at the key.
+```php
+use MessageBird\Client;
+use MessageBird\Common\HttpClient;
+
+$endpoint = getenv('MESSAGEBIRD_ENDPOINT') ?: null;
+$client = new Client($accessKey, $endpoint !== null ? new HttpClient($endpoint) : null);
+```
+
+```dotenv
+MESSAGEBIRD_ENDPOINT=http://msgpit:8080/messagebird
+```
+
+The SDK then uses that client for its chat and voice APIs too, which msgpit does not emulate.
+
+**Delivery reports** go to the `reportUrl` you send with the message, or else to
+`MSGPIT_MESSAGEBIRD_DLR_URL` on the msgpit service. Only a message with a `reference` gets one, as
+at MessageBird. Open the message in the UI, go to the **Delivery** tab and press **Mark delivered**
+or **Mark failed**; the response of your endpoint is shown there.
+
+**Verify** from any container in the project:
+
+```bash
+curl http://msgpit:8080/messagebird/messages -H 'Authorization: AccessKey anything' -d originator=Acme -d body=Hello -d recipients=31612345678
+```
+
+You should get a `201` with a message object whose `recipients.items` has one entry with status
+`sent`, and the message appears in the UI under SMS, Acme.
+
+### API details
 
 **Implemented endpoints**
 

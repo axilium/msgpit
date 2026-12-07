@@ -320,9 +320,12 @@ what an iPhone would show, so the UI never interprets a payload itself.
   literal and do not follow the theme.
 - A push names its app by id only (bundle id, FCM project id). `Push\App` derives a readable name;
   a name and icon per app can be set on the Push tab, stored in `state` as `push-app:<id>`.
-- **How an application reaches msgpit is deliberately not solved here.** kreait/firebase hardcodes
-  the googleapis hosts, so the application or its container has to route them. Do not write a
-  recipe for it in the docs until that is decided.
+- **An application reaches msgpit for FCM through a Guzzle handler**, decided after looking at the
+  apps that use this. kreait/firebase hardcodes the googleapis hosts, so the handler rewrites
+  `fcm.googleapis.com` and `oauth2.googleapis.com` to msgpit, only when `MSGPIT_URL` is set. It
+  has to be a handler, not a middleware: kreait builds the token client with the handler only.
+  The recipe is in `docs/04-push/01-push.md`; DNS tricks and proxies were rejected (no TLS here,
+  and msgpit is not a proxy).
 - APNs is HTTP/2-only in reality and the built-in server speaks HTTP/1.1; certificate auth lives in
   the TLS handshake. Both are documented limits, not bugs to fix.
 - The token endpoint never consumes the one-shot scenario (`Capture` with `scenarios: false`):

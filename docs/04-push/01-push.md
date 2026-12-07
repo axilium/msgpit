@@ -11,8 +11,53 @@ FCM and `http://msgpit:8080/apns` for APNs. The endpoints, the token request FCM
 the limits of the emulation are on [Providers](#docs/push/providers).
 
 The Firebase SDKs have Google's hosts written into them and offer no base url setting, so for FCM
-the application's environment has to send those requests to msgpit. How it does that is up to
-your project; msgpit only needs them to arrive.
+the request has to be redirected on its way out. With kreait/firebase-php 7, the PHP SDK, that
+takes a Guzzle handler, set only when `MSGPIT_URL` is. Without the variable nothing changes, so the
+same code runs in production.
+
+```php
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Utils;
+use Kreait\Firebase\Http\HttpClientOptions;
+use Psr\Http\Message\RequestInterface;
+
+$msgpitUrl = getenv('MSGPIT_URL') ?: null;
+
+if ($msgpitUrl !== null) {
+    $inner = Utils::chooseHandler();
+    $handler = static function (RequestInterface $request, array $options) use ($inner, $msgpitUrl) {
+        $path = match ($request->getUri()->getHost()) {
+            'fcm.googleapis.com' => '/fcm' . $request->getUri()->getPath(),
+            'oauth2.googleapis.com' => '/fcm/token',
+            default => null,
+        };
+
+        return $inner($path === null ? $request : $request->withUri(new Uri($msgpitUrl . $path)), $options);
+    };
+
+    $factory = $factory->withHttpClientOptions(HttpClientOptions::default()->withGuzzleHandler($handler));
+}
+```
+
+```dotenv
+MSGPIT_URL=http://msgpit:8080
+```
+
+- **A handler, not a middleware.** `withGuzzleMiddleware()` only reaches the send request; the
+  token request is made by a client of its own that only takes the handler along. With a
+  middleware, the token request still goes to Google and needs real credentials.
+- **Credentials.** The SDK signs its token request itself, so it needs a service account file,
+  but msgpit never checks the signature. A file with a key you generated (`openssl genrsa 2048`)
+  is enough, and keeps the real one out of development.
+- **Symfony with kreait/firebase-bundle.** The bundle has no option for this, but a service of
+  your own wins over the bundle's: under `when@dev`, define the bundle's messaging service with a
+  `factory` that builds the `Factory` with the handler above.
+- **iOS through FCM.** A message with an `apns` block is shown as the iPhone shows it. Nothing
+  extra to route.
+
+APNs called directly is different: real APNs clients speak HTTP/2 over TLS, and msgpit speaks
+HTTP/1.1 over plain http. Only a client that can be given a plain http base url gets through; see
+[Providers](#docs/push/providers).
 
 ## The Push folder
 
